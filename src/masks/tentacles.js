@@ -35,6 +35,13 @@ export const K = 12; // points per tentacle
  * @property {number} [suckers]       how many pairs of suckers
  * @property {THREE.Color} [suckerColor]
  * @property {boolean} [collide]      kept out of the head
+ * @property {THREE.Vector3[]} [points]  drawn through these points instead of marched by `curl` and `lean`
+ * @property {number} [dashes]        the stripe broken into this many dashes along the tentacle (0: solid)
+ * @property {number} [stripeWidth]   half the stripe's width round the tube, radians (0.2 by default)
+ * @property {number} [suckerAngle] @property {number} [suckerSize] @property {number} [suckerGlow]
+ *                                    where round the tube the suckers sit, how big, how much they light up
+ * @property {THREE.Color} [rootColor]  the colour of the skin it grows from, blended into its own near the root
+ * @property {number} [flare]         > 0 a flared root, < 0 a thin root that thickens as it leaves the skin
  */
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -42,6 +49,21 @@ const _q = new THREE.Quaternion();
 
 /** The resting shape: K points marched from the root, turning as `curl` and `lean` say, and a frame at each. */
 function restShape(s) {
+  if (s.points) {
+    // drawn through given points: K points evenly along the curve through them
+    const curve = new THREE.CatmullRomCurve3(s.points, false, 'centripetal');
+    s.length = curve.getLength();
+    const pts = curve.getSpacedPoints(K - 1);
+    const nors = [];
+    let n = null;
+    for (let k = 0; k < K; k++) {
+      const t = tangentAt(pts, k, new THREE.Vector3());
+      if (!n) n = new THREE.Vector3().crossVectors(s.axis, t).normalize();
+      n.addScaledVector(t, -n.dot(t)).normalize();
+      nors.push(n.clone());
+    }
+    return { pts, nors };
+  }
   const pts = [], nors = [];
   const step = s.length / (K - 1);
   const p = s.root.clone(), d = s.dir.clone().normalize();
@@ -75,17 +97,22 @@ function tangentAt(pts, k, out) {
   return out.subVectors(b, a).normalize();
 }
 
-const radiusAt = (s, t) => (s.rTip + (s.r0 - s.rTip) * Math.max(1 - t, 0) ** (s.power ?? 1)) * Math.sqrt(THREE.MathUtils.clamp((1 - t) / 0.025, 0, 1));
+const radiusAt = (s, t) => (s.rTip + (s.r0 - s.rTip) * Math.max(1 - t, 0) ** (s.power ?? 1)) * Math.sqrt(THREE.MathUtils.clamp((1 - t) / 0.025, 0, 1))
+  * rootShape(s.flare ?? 0, t);
+function rootShape(flare, t) {
+  const f = 1 - THREE.MathUtils.smoothstep(t, 0, flare < 0 ? 0.3 : 0.16);
+  return 1 + flare * (flare < 0 ? f : f * f);
+}
 
 /**
  * Everything about a set of tentacles that does not change: the meshes' layout and the resting shapes.
  * Built once per mask and shared by every head wearing it.
  */
-export function buildTentacles(specs) {
+export function buildTentacles(specs, { rings = false } = {}) {
   const n = specs.length;
   const rest = new Float32Array(n * K * 3), restN = new Float32Array(n * K * 3), seg = new Float32Array(n * K);
-  const pos = [], nor = [], col = [], tube = [], shape = [], glow = [], extra = [], idx = [];
-  const suck = [], suckShape = [], suckGlow = [], suckExtra = [], suckCol = [];
+  const pos = [], nor = [], col = [], tube = [], shape = [], glow = [], extra = [], root = [], idx = [];
+  const suck = [], suckShape = [], suckGlow = [], suckExtra = [], suckCol = [], suckRoot = [];
   const c = new THREE.Color();
   specs.forEach((s, i) => {
     const { pts, nors } = restShape(s);
@@ -110,6 +137,7 @@ export function buildTentacles(specs) {
       const B = _a.crossVectors(T, N);
       const r = radiusAt(s, t);
       c.copy(s.color).lerp(s.tipColor ?? s.color, t);
+      if (s.rootColor) c.lerp(s.rootColor, 1 - THREE.MathUtils.smoothstep(t, 0.02, 0.2));
       for (let a = 0; a <= RAD; a++) {
         const ang = (a / RAD) * Math.PI * 2;
         const dx = Math.cos(ang) * N.x + Math.sin(ang) * B.x, dy = Math.cos(ang) * N.y + Math.sin(ang) * B.y, dz = Math.cos(ang) * N.z + Math.sin(ang) * B.z;
@@ -119,13 +147,14 @@ export function buildTentacles(specs) {
         tube.push(t, ang, i);
         shape.push(s.r0, s.rTip, s.power ?? 1, phase);
         glow.push(s.glow.r, s.glow.g, s.glow.b);
-        extra.push(s.stripe ?? -10, s.glowAmount ?? 1, s.bulge ?? 0.12, 0);
+        extra.push(s.stripe ?? -10, s.glowAmount ?? 1, s.bulge ?? 0.12, (s.dashes ?? 0) + Math.min(0.99, s.stripeWidth ?? 0.2));
+        root.push(s.flare ?? 0);
       }
     }
     for (let j = 0; j < SEG; j++) {
       for (let a = 0; a < RAD; a++) {
         const p0 = base + j * (RAD + 1) + a, p1 = p0 + RAD + 1;
-        idx.push(p0, p1, p0 + 1, p1, p1 + 1, p0 + 1);
+        idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1); // facing out
       }
     }
     // suckers in two rows on the inside of the curl, smaller toward the tip
@@ -133,11 +162,12 @@ export function buildTentacles(specs) {
     for (let m = 0; m < (s.suckers ?? 0); m++) {
       const t = 0.12 + 0.8 * (m / Math.max(1, s.suckers - 1));
       for (const side of [-0.42, 0.42]) {
-        suck.push(t + (side > 0 ? 0.5 : 0) * (0.8 / Math.max(1, s.suckers - 1)), side, i, 0.42);
+        suck.push(t + (side > 0 ? 0.5 : 0) * (0.8 / Math.max(1, s.suckers - 1)), (s.suckerAngle ?? 0) + side, i, s.suckerSize ?? 0.42);
         suckShape.push(s.r0, s.rTip, s.power ?? 1, phase);
         suckGlow.push(s.glow.r, s.glow.g, s.glow.b);
-        suckExtra.push(0, s.glowAmount ?? 1, s.bulge ?? 0.12, 0);
+        suckExtra.push(0, (s.glowAmount ?? 1) * (s.suckerGlow ?? 1), s.bulge ?? 0.12, 0);
         suckCol.push(sc.r, sc.g, sc.b);
+        suckRoot.push(s.flare ?? 0);
       }
     }
   });
@@ -150,13 +180,14 @@ export function buildTentacles(specs) {
   geo.setAttribute('aShape', new THREE.Float32BufferAttribute(shape, 4));
   geo.setAttribute('aGlow', new THREE.Float32BufferAttribute(glow, 3));
   geo.setAttribute('aExtra', new THREE.Float32BufferAttribute(extra, 4));
+  geo.setAttribute('aRoot', new THREE.Float32BufferAttribute(root, 1));
   geo.setIndex(idx);
   geo.computeBoundingSphere();
   geo.computeBoundingBox();
 
   let suckers = null;
   if (suck.length) {
-    const cup = new THREE.IcosahedronGeometry(1, 2);
+    const cup = rings ? new THREE.TorusGeometry(1, 0.42, 8, 18) : new THREE.IcosahedronGeometry(1, 2);
     suckers = new THREE.InstancedBufferGeometry();
     suckers.index = cup.index;
     suckers.setAttribute('position', cup.attributes.position);
@@ -166,6 +197,7 @@ export function buildTentacles(specs) {
     suckers.setAttribute('aGlow', new THREE.InstancedBufferAttribute(new Float32Array(suckGlow), 3));
     suckers.setAttribute('aExtra', new THREE.InstancedBufferAttribute(new Float32Array(suckExtra), 4));
     suckers.setAttribute('aSuckCol', new THREE.InstancedBufferAttribute(new Float32Array(suckCol), 3));
+    suckers.setAttribute('aRoot', new THREE.InstancedBufferAttribute(new Float32Array(suckRoot), 1));
     suckers.instanceCount = suck.length / 4;
     suckers.boundingSphere = geo.boundingSphere.clone();
   }
@@ -196,9 +228,10 @@ void tcEval(int id, float t, out vec3 P, out vec3 T, out vec3 N) {
 }
 // a band of light travelling from root to tip
 float tcWave(float t, float phase) { return pow(0.5 + 0.5 * sin(6.2831853 * (t * 1.8 - uPulse) + phase), 6.0); }
-float tcRadius(float t, vec4 shape) {
+float tcRadius(float t, vec4 shape, float flare) {
   float r = shape.y + (shape.x - shape.y) * pow(max(1.0 - t, 0.0), shape.z);
-  return r * sqrt(clamp((1.0 - t) / 0.025, 0.0, 1.0));
+  float f = 1.0 - smoothstep(0.0, flare < 0.0 ? 0.3 : 0.16, t);
+  return r * sqrt(clamp((1.0 - t) / 0.025, 0.0, 1.0)) * (1.0 + flare * (flare < 0.0 ? f : f * f));
 }
 `;
 
@@ -206,7 +239,7 @@ function patch(material, sucker) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, material.userData.uniforms);
     const head = `${COMMON}
-attribute vec4 aShape; attribute vec3 aGlow; attribute vec4 aExtra;
+attribute vec4 aShape; attribute vec3 aGlow; attribute vec4 aExtra; attribute float aRoot;
 ${sucker ? 'attribute vec4 aSuck; attribute vec3 aSuckCol; varying vec3 vSuckCol;' : 'attribute vec3 aTube;'}
 varying vec3 vTc; varying vec3 vTcGlow; varying vec4 vTcExtra;
 `;
@@ -218,7 +251,7 @@ varying vec3 vTc; varying vec3 vTcGlow; varying vec4 vTcExtra;
         tcEval(tcId, aSuck.x, tcP, tcT, tcN);
         vec3 tcB = cross(tcT, tcN);
         float tcW = tcWave(aSuck.x, aShape.w);
-        float tcR = tcRadius(aSuck.x, aShape) * (1.0 + aExtra.z * tcW * (0.35 + 0.65 * uEnergy));
+        float tcR = tcRadius(aSuck.x, aShape, aRoot) * (1.0 + aExtra.z * tcW * (0.35 + 0.65 * uEnergy));
         vec3 tcDir = cos(aSuck.y) * tcN + sin(aSuck.y) * tcB;
         vec3 tcSide = cross(tcDir, tcT);
         float tcS = aSuck.w * tcR;
@@ -229,7 +262,7 @@ varying vec3 vTc; varying vec3 vTcGlow; varying vec4 vTcExtra;
         vec3 tcP, tcT, tcN;
         tcEval(tcId, aTube.x, tcP, tcT, tcN);
         vec3 tcB = cross(tcT, tcN);
-        float tcR = tcRadius(aTube.x, aShape) * (1.0 + aExtra.z * tcWave(aTube.x, aShape.w) * (0.35 + 0.65 * uEnergy));
+        float tcR = tcRadius(aTube.x, aShape, aRoot) * (1.0 + aExtra.z * tcWave(aTube.x, aShape.w) * (0.35 + 0.65 * uEnergy));
         vec3 tcDir = cos(aTube.y) * tcN + sin(aTube.y) * tcB;
         vec3 objectNormal = tcDir;
         vTc = vec3(aTube.x, aTube.y, aShape.w); vTcGlow = aGlow; vTcExtra = aExtra;
@@ -247,15 +280,20 @@ varying vec3 vTc; varying vec3 vTcGlow; varying vec4 vTcExtra;
       ` : /* glsl */ `#include <emissivemap_fragment>
         float tcW = tcWave(vTc.x, vTc.z);
         float tcA = mod(vTc.y - vTcExtra.x + 3.14159265, 6.2831853) - 3.14159265;
-        float tcStripe = vTcExtra.x < -5.0 ? 0.0 : smoothstep(0.34, 0.06, abs(tcA));
+        float tcSW = fract(vTcExtra.w);
+        float tcStripe = vTcExtra.x < -5.0 ? 0.0 : smoothstep(tcSW, tcSW * 0.15, abs(tcA));
+        if (vTcExtra.w >= 1.0) {
+          float tcD = fract(vTc.x * floor(vTcExtra.w) + vTc.z * 0.37);
+          tcStripe *= smoothstep(0.0, 0.04, tcD) * smoothstep(0.7, 0.62, tcD);
+        }
         float tcFade = smoothstep(1.0, 0.8, vTc.x) * smoothstep(0.0, 0.08, vTc.x);
         vec3 tcGlow = vTcGlow * tcFade * vTcExtra.y * uGlow
-          * (tcStripe * (0.12 + 1.1 * tcW * (0.4 + uEnergy)) + 0.05 * tcW * (0.3 + uEnergy));
+          * (tcStripe * (0.35 + 1.4 * tcW * (0.4 + uEnergy)) + 0.04 * tcW * (0.3 + uEnergy));
         totalEmissiveRadiance += tcGlow;
       `)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (uGlowPass > 0.5) gl_FragColor = vec4(tcGlow, 1.0);');
   };
-  material.customProgramCacheKey = () => (sucker ? 'tentacle-sucker-1' : 'tentacle-tube-1');
+  material.customProgramCacheKey = () => (sucker ? 'tentacle-sucker-2' : 'tentacle-tube-2');
   return material;
 }
 

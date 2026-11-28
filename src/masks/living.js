@@ -1,140 +1,190 @@
-// "Living Satyr": the character from the owner's picture, with every tentacle alive. The head is the Iridescent
-// Satyr's (shell, slicked-back tentacle hair, black dome eyes ringed in amber), its skin now an oil slick that shifts
-// colour with the angle and slowly flows. The horns, the moustache, a crown of curls, the tentacles at the back and
-// the whole beard are living tentacles (tentacles.js): they swing and lag when the head moves, writhe on their own,
-// and bands of light run down them, faster and brighter while the wearer talks. The beard hangs from the jaw, so it
-// moves with the mouth.
+// "Living Satyr": the character in the owner's picture, alive. Small black orbs bulging from the sides of the face in
+// puffy lids, almost no nose, thin pale lips that take the shape of the words (lips.js), painted pastel cheeks. From
+// beside the nose, pearly tentacles fan out past the mouth and snake round the sides of the head. A pile of thick
+// charcoal tentacles slicked back for hair, with lime dashes and purple ring suckers; horns arching out of it; a long
+// dark curly beard with bright stripes, hanging from the jaw so it moves when the wearer talks. Every tentacle is
+// alive (tentacles.js): it swings and lags with the head, writhes, and light runs down it, faster while talking.
 import * as THREE from 'three';
-import { taperedTube, tint, merge, rng, smooth } from './geom.js';
+import { tint, merge, rng, smooth } from './geom.js';
 import { buildTentacles, createTentacles } from './tentacles.js';
-import {
-  C, R, D2R, on, normalAt, skull, buildShell, buildHair,
-  SKIN, SKIN_LIGHT, HAIR, HAIR_HI, PEARL, LIME, PINK, TEAL, ORANGE, CYAN, YELLOW,
-} from './satyr.js';
+import { createLips } from './lips.js';
+import { C, R, D2R, on, normalAt, skull, buildShell } from './satyr.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const col = (hex) => new THREE.Color(hex);
-const NEON = [LIME, PINK, TEAL, ORANGE, YELLOW, col(0xa98bff), CYAN];
 const JAW_PIVOT = V(0, 0.6, -2.4);
 
-// ---------------------------------------------------------------- the tentacles, at rest
+// the picture's palette
+const PERI = col(0x7d8cff), LAV = col(0xb3b2ff), CYAN = col(0x55f0e6), MINT = col(0x9df5b0), YEL = col(0xeef56e), PEACH = col(0xffb88a);
+const CHAR = col(0x1e1b22), CHAR_HI = col(0x3a3440), LIMEG = col(0xcdf562), RING = col(0x8e22d8), BEAD = col(0xeee4ff);
+const PEARL = col(0xf6f2ff), ORANGE = col(0xff8f2e), PINK = col(0xff5fae), TEAL = col(0x3fe0c8);
+const BEARD_BASE = [col(0x121014), col(0x1d0c14), col(0x161a10), col(0x0d1a1c), col(0x16111a), col(0x121014)];
+const BEARD_GLOW = [col(0xff4f8a), col(0xb8d84a), ORANGE, col(0x30d0c0), col(0xff4f8a), col(0xb8d84a)];
 
-function hornSpecs() {
-  return [-1, 1].map((sgn) => ({
-    // up and out from the crown, arching down the side of the head, the tip flicking out again
-    root: skull(66, sgn * 52, -1.4),
-    dir: V(sgn * 0.55, 0.83, -0.12),
+/** Point on the skull's surface direction at elevation `el` (0 forehead .. 180 nape) and azimuth `az`, and the way along it. */
+function skullFrame(el, az, lift) {
+  const p = skull(el, az, lift);
+  const q = skull(el + 1, az, lift);
+  return { p, dir: q.sub(p).normalize(), n: normalAt(p) };
+}
+
+// ---------------------------------------------------------------- hair: a pile of thick tentacles slicked back
+
+function hairSpecs(rand) {
+  const out = [];
+  const N = 9;
+  for (let k = 0; k < N; k++) {
+    const az = -70 + (140 * k) / (N - 1) + (rand() - 0.5) * 6;
+    const el0 = 22 + 14 * Math.abs(az) / 70 + rand() * 4;
+    const r0 = 2.8 + rand() * 0.9;
+    const lift = r0 * 1.05 + 0.6 * (1 - Math.abs(az) / 70);
+    const { p, dir, n } = skullFrame(el0, az, lift);
+    const lat = new THREE.Vector3().crossVectors(dir, n).normalize();
+    const length = 24 + rand() * 7;
+    const wrap = (length / 11) / (12 + lift); // per step, to follow the skull with the pile's height
+    const flick = rand() < 0.65 ? 1 : -0.6;
+    const cross = (rand() - 0.5) * 0.16;
+    out.push({
+      root: p.addScaledVector(n, -lift * 0.55), dir: dir.clone().addScaledVector(n, 0.18).normalize(), axis: lat.clone().negate(), length,
+      curl: (u) => (u < 0.72 ? wrap : wrap - 1.9 * flick * (u - 0.72)),
+      lean: (u) => cross * Math.sin(u * 3.5 + k),
+      r0, rTip: 0.3, power: 0.65,
+      color: CHAR, tipColor: CHAR_HI,
+      glow: LIMEG, glowAmount: 1.8, stripe: Math.PI + (rand() - 0.5) * 1.6, dashes: 7 + Math.floor(rand() * 5), stripeWidth: 0.07, bulge: 0.05,
+      suckers: 6, suckerColor: RING, suckerAngle: Math.PI + (rand() - 0.5), suckerSize: 0.2, suckerGlow: 0.1,
+      stiff0: 0.92, stiff1: 0.55, gravity: 0.04, writhe: 0.35,
+    });
+  }
+  // curled tips standing up at the crown
+  for (const az of [-38, -8, 26, 50]) {
+    const { p, dir, n } = skullFrame(48 + rand() * 12, az, 5.5);
+    const lat = new THREE.Vector3().crossVectors(dir, n).normalize();
+    out.push({
+      root: p, dir: dir.clone().lerp(n, 0.6).normalize(), axis: lat.clone().negate(),
+      length: 10 + rand() * 4,
+      curl: (u) => 0.1 + 0.9 * u * u,
+      r0: 1.8, rTip: 0.12, power: 0.8,
+      color: CHAR, tipColor: col(0x7c6a80),
+      glow: LIMEG, glowAmount: 1.2, stripe: Math.PI, dashes: 4, stripeWidth: 0.1, bulge: 0.08,
+      suckers: 2, suckerColor: RING, suckerAngle: Math.PI, suckerSize: 0.35, suckerGlow: 0.15,
+      stiff0: 0.8, stiff1: 0.3, gravity: 0.05, writhe: 0.4,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- horns, moustache
+
+function faceSpecs() {
+  const horns = [-1, 1].map((sgn) => ({
+    // out of the side of the hair, out and down, the tip flicking up again
+    root: skull(52, sgn * 50, 3.0),
+    dir: V(sgn * 0.62, 0.76, -0.18),
     axis: V(0, 0.1, -sgn),
-    length: 27,
-    curl: (u) => (u < 0.62 ? 0.36 : 0.36 - 1.5 * (u - 0.62)),
-    lean: (u) => 0.07 * u,
-    r0: 3.3, rTip: 0.3, power: 0.95,
-    color: col(0x231b2c), tipColor: col(0x5d4c74),
-    glow: LIME, glowAmount: 0.8, stripe: Math.PI, bulge: 0.06,
-    suckers: 14, suckerColor: col(0xd2bdff),
-    stiff0: 0.9, stiff1: 0.45, gravity: 0.08, writhe: 0.45, damp: 0.9,
+    length: 25,
+    curl: (u) => (u < 0.62 ? 0.36 : 0.36 - 2.9 * (u - 0.62)),
+    lean: (u) => 0.06 * u,
+    r0: 3.2, rTip: 0.26, power: 0.95,
+    color: col(0x3d3540), tipColor: col(0x8a7488),
+    glow: LIMEG, glowAmount: 1.3, stripe: Math.PI, dashes: 6, stripeWidth: 0.08, bulge: 0.05,
+    suckers: 15, suckerColor: BEAD, suckerSize: 0.4,
+    stiff0: 0.92, stiff1: 0.5, gravity: 0.06, writhe: 0.4, damp: 0.9,
   }));
-}
-
-function moustacheSpecs() {
-  return [-1, 1].map((sgn) => {
-    const big = sgn > 0; // the wearer's left curls up into a big S, as in the picture
-    return {
-      root: on(sgn * 1.3, -2.6, -0.4),
-      dir: V(sgn, -0.3, 0.5),
-      axis: V(0, 0.15, -sgn),
-      length: big ? 19 : 15,
-      curl: (u) => (u < 0.36 ? 0.2 : -(big ? 0.72 : 0.5) * ((u - 0.36) / 0.64) ** 0.8),
-      r0: 1.75, rTip: 0.14, power: 0.9,
-      color: PEARL, tipColor: col(big ? 0xffd9b0 : 0xd8d0ff),
-      glow: big ? ORANGE : YELLOW, glowAmount: 1.1, stripe: Math.PI * 0.5, bulge: 0.14,
-      suckers: 11, suckerColor: col(0xffe6f2),
-      stiff0: 0.8, stiff1: 0.16, gravity: 0.25, writhe: 0.55, collide: true,
-    };
+  const SKIN_ROOT = col(0x8d92ff);
+  const nose = (points, o) => ({
+    points, root: points[0], dir: V(1, 0, 0), axis: o.axis, length: 0, curl: () => 0,
+    rTip: 0.14, power: 0.85,
+    color: PEARL, tipColor: col(0xe8deff),
+    glowAmount: 1.3, stripe: Math.PI * 0.5, stripeWidth: 0.16, bulge: 0.12,
+    suckerColor: BEAD, suckerSize: 0.45,
+    stiff0: 0.85, stiff1: 0.25, gravity: 0.15, writhe: 0.45, collide: true,
+    ...o,
   });
+  const stache = [
+    // the wearer's left: thin out of the nostril, fanning out past the corner of the mouth, along the jaw, up the
+    // side of the face and round toward the back of the head
+    nose([on(0.45, -2.0, -0.7), on(2.2, -3.0, 0.7), on(4.2, -4.6, 1.3), on(6.2, -5.8, 1.6), V(9.2, -6.0, 3.4), V(11.6, -3.2, 2.4),
+      V(12.6, 0.6, 0.9), V(12.3, 4.4, -1.6), V(10.8, 6.8, -5.0), V(8.8, 7.2, -8.6), V(8.4, 4.8, -10.4)],
+    { axis: V(0, 0, -1), r0: 1.3, glow: ORANGE, suckers: 18, flare: -0.65, rootColor: SKIN_ROOT }),
+    // the wearer's right: the same way round, shorter
+    nose([on(-0.45, -2.0, -0.7), on(-2.2, -3.0, 0.7), on(-4.2, -4.8, 1.3), on(-6.2, -6.0, 1.6), V(-9.2, -6.2, 3.4), V(-11.6, -3.4, 2.4),
+      V(-12.4, 0.4, 0.9), V(-11.8, 3.8, -1.8), V(-10.2, 5.4, -4.8)],
+    { axis: V(0, 0, 1), r0: 1.2, glow: YEL, suckers: 14, flare: -0.65, rootColor: SKIN_ROOT }),
+  ];
+  return [...horns, ...stache];
 }
 
-function crownSpecs(rand) {
-  const out = [];
-  for (const az of [-52, -30, -10, 12, 32, 54]) {
-    const root = skull(64 + rand() * 18, az + (rand() - 0.5) * 8, -0.4);
-    const n = normalAt(root);
-    const back = V(0, 0.15, -1);
-    out.push({
-      root,
-      dir: n.clone().lerp(back, 0.35).normalize(),
-      axis: new THREE.Vector3().crossVectors(n, back).normalize(),
-      length: 6 + rand() * 3,
-      curl: (u) => 0.25 + 0.55 * u,
-      r0: 0.75, rTip: 0.08, power: 0.8,
-      color: HAIR, tipColor: HAIR_HI,
-      glow: NEON[Math.floor(rand() * NEON.length)], glowAmount: 0.8, stripe: rand() * 6.28, bulge: 0.1,
-      stiff0: 0.75, stiff1: 0.25, gravity: 0.1, writhe: 0.35,
-    });
-  }
-  return out;
-}
+// ---------------------------------------------------------------- the beard: long, dense, wavy, a rounded end
 
-function backSpecs(rand) {
-  const out = [];
-  for (let k = 0; k < 8; k++) {
-    const az = -68 + (136 * k) / 7 + (rand() - 0.5) * 8;
-    const root = skull(128 + rand() * 18, az, -0.6);
-    const lat = V(Math.cos(az * D2R), 0, Math.sin(az * D2R));
-    const way = rand() > 0.5 ? 1 : -1;
-    out.push({
-      root,
-      dir: V(Math.sin(az * D2R) * 0.35, -0.75, -0.55),
-      axis: lat,
-      length: 12 + rand() * 6,
-      curl: (u) => 0.05 + 0.35 * u ** 2 * way,
-      r0: 1.05, rTip: 0.1, power: 0.8,
-      color: HAIR, tipColor: new THREE.Color().copy(HAIR).lerp(HAIR_HI, 0.8),
-      glow: NEON[Math.floor(rand() * NEON.length)], glowAmount: 0.9, stripe: rand() * 6.28, bulge: 0.14,
-      stiff0: 0.5, stiff1: 0.03, gravity: 0.6, writhe: 1.0, collide: true,
-    });
-  }
-  return out;
-}
-
-/** The beard: three rows round the jaw, longest under the chin, every tip curling forward. */
 function beardSpecs(rand) {
   const out = [];
-  [13, 11, 9, 6].forEach((count, row) => {
+  [16, 14, 12, 10, 7].forEach((count, row) => {
     for (let k = 0; k < count; k++) {
       const s = -1 + (2 * (k + 0.5 + (rand() - 0.5) * 0.5)) / count;
       const as = Math.min(1, Math.abs(s));
-      const th = s * 100 * D2R;
-      const y = -4.9 + 8.2 * as ** 1.7 - row * 1.5 + (rand() - 0.5) * 0.6;
+      const th = s * 96 * D2R;
+      // the top row starts well under the lips, lowest in the middle, so the mouth always shows
+      const y = -7.6 + 6.6 * as ** 1.6 - row * 1.4 - (row === 0 ? 0.9 * (1 - smooth(0.15, 0.45, as)) : 0) + (rand() - 0.5) * 0.5;
       const k2 = Math.sqrt(Math.max(0.05, 1 - ((y - C[1]) / R[1]) ** 2));
       const taper = 1 - 0.14 * smooth(-0.25, -0.95, (y - C[1]) / R[1]);
-      const root = V(R[0] * taper * k2 * Math.sin(th) * 0.95, y, C[2] + R[2] * k2 * Math.cos(th) * 0.95);
+      const root = V(R[0] * taper * k2 * Math.sin(th) * 0.94, y, C[2] + R[2] * k2 * Math.cos(th) * 0.94);
       const outward = V(Math.sin(th), 0, Math.cos(th));
       const lat = V(Math.cos(th), 0, -Math.sin(th));
-      const length = Math.max(7, (19 - 7 * as ** 1.3) * (0.85 + 0.3 * rand()) - row * 1.2);
-      const tip = -(0.65 + 0.75 * rand()) * (rand() < 0.85 ? 1 : -0.8);
-      const glow = NEON[Math.floor(rand() * NEON.length)];
-      const base = new THREE.Color().copy(HAIR).lerp(HAIR_HI, rand() * 0.5);
-      const wav = (rand() - 0.5) * 0.18, wph = rand() * 6.28;
+      const length = Math.max(11, (26 - 9 * as ** 1.2) * (0.9 + 0.2 * rand()) - row * 1.3);
+      // the tips roll in under the beard, so the end is a rounded mass
+      const roll = 1.7 + 0.6 * rand();
+      const pale = false; // (pale strands down the middle read as hanging tongues)
+      const base = pale ? col(0xb8d8c0) : BEARD_BASE[Math.floor(rand() * BEARD_BASE.length)].clone();
+      const glow = BEARD_GLOW[Math.floor(rand() * BEARD_GLOW.length)];
+      const wav = 0.38 + rand() * 0.2, wf = 15 + rand() * 6, wph = rand() * 6.28;
       out.push({
-        root, dir: outward.clone().multiplyScalar(0.28).add(V(0, -1, 0)).normalize(), axis: lat,
+        root, dir: outward.clone().multiplyScalar(0.62).add(V(0, -1, 0)).normalize(), axis: lat,
         length,
-        curl: (u) => 0.04 + tip * u ** 2.2,
-        lean: (u) => wav * Math.sin(u * 7 + wph),
-        r0: 1.95 - 0.25 * row + (rand() - 0.5) * 0.35, rTip: 0.12, power: 0.9,
-        color: base, tipColor: new THREE.Color().copy(base).lerp(glow, 0.3),
-        glow, glowAmount: 0.75 + rand() * 0.55, stripe: rand() * 6.28, bulge: 0.16,
-        suckers: k % 3 === 1 ? 6 : 0, suckerColor: PEARL,
-        stiff0: 0.6, stiff1: 0.05, gravity: 0.55, writhe: 0.8 + rand() * 0.6, damp: 0.93, collide: true,
+        curl: (u) => 0.05 * Math.sin(u * wf * 0.5 + wph) + roll * smooth(0.45, 1, u) * 0.6,
+        lean: (u) => wav * Math.sin(u * wf + wph),
+        r0: (pale ? 1.7 : 2.2) - 0.15 * row + (rand() - 0.5) * 0.35, rTip: 0.14, power: 0.7,
+        color: base, tipColor: base.clone().lerp(glow, 0.12),
+        glow, glowAmount: 1.0 + rand() * 0.4, stripeWidth: 0.12, stripe: rand() * 6.28, dashes: rand() < 0.3 ? 0 : 5 + Math.floor(rand() * 6), bulge: 0.1,
+        suckers: k % 3 === 0 ? 5 : 0, suckerColor: BEAD, suckerSize: 0.3, suckerGlow: 0.4,
+        stiff0: 0.7, stiff1: 0.35, gravity: 0.25, writhe: 0.4 + rand() * 0.3, damp: 0.93, collide: true,
       });
     }
   });
   return out;
 }
 
-// ---------------------------------------------------------------- the skin
+// ---------------------------------------------------------------- the skin, painted as in the picture
 
-/** An oil-slick sheen over the skin's own colours: the hue shifts with the angle, and slowly flows. */
+function paintFace(geo) {
+  const p = geo.attributes.position;
+  const colors = geo.attributes.color;
+  const c = new THREE.Color(), r = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i);
+    const ax = Math.abs(X);
+    c.copy(PERI).lerp(LAV, smooth(3.5, 0, ax) * 0.45);
+    // the cheeks: cyan by the eye, through mint and yellow, to peach toward the jaw and ear
+    const cheek = smooth(2.6, 5.2, ax) * smooth(-8, -3, Y) * smooth(7, 3.5, Y) * smooth(-6, 0, Z);
+    if (cheek > 0) {
+      const t = THREE.MathUtils.clamp((ax - 3) / 6.5 + (2 - Y) / 14, 0, 1);
+      if (t < 0.33) r.copy(CYAN).lerp(MINT, t / 0.33);
+      else if (t < 0.66) r.copy(MINT).lerp(YEL, (t - 0.33) / 0.33);
+      else r.copy(YEL).lerp(PEACH, (t - 0.66) / 0.34);
+      c.lerp(r, cheek * (X > 0 ? 0.95 : 0.7));
+    }
+    // a cool blue-cyan wash over the brow
+    c.lerp(CYAN, smooth(4, 7, Y) * smooth(4, 1, ax) * 0.25);
+    // soft into the hair (the same hairline the cap follows) and into the beard under the chin
+    const brow = 4.7 + 0.05 * X * X + 0.45 * Math.min(ax, 2.4);
+    c.lerp(CHAR, smooth(brow - 3.2, brow + 0.4, Y) * 0.95);
+    c.lerp(CHAR, smooth(2.4, 0.0, Z) * smooth(-9.5, -7, Y) * 0.92); // and toward the hair at the sides
+    c.lerp(col(0x1f1b22), smooth(-6.4, -8.6, Y) * 0.9);
+    colors.setXYZ(i, c.r, c.g, c.b);
+  }
+  colors.needsUpdate = true;
+  return geo;
+}
+
 function oilSlick(material, uniforms) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -142,170 +192,140 @@ function oilSlick(material, uniforms) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vSlickPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlickPos = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uSlick, uRim;\nvarying vec3 vSlickPos;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uSlick, uRim, uSelf;\nvarying vec3 vSlickPos;')
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         {
           float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
           float h = 0.55 * (1.0 - ndv) + 0.16 * sin(vSlickPos.x * 0.33 + uTime * 0.23)
             + 0.13 * sin(vSlickPos.y * 0.27 - vSlickPos.z * 0.21 - uTime * 0.17) + 0.08;
           vec3 rb = 0.5 + 0.5 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67)));
-          float k = uSlick * (0.3 + 0.7 * smoothstep(0.1, 0.9, 1.0 - ndv));
-          // the rainbow at the skin's own brightness, so it tints rather than whitens
+          float k = uSlick * smoothstep(0.25, 0.95, 1.0 - ndv);
           float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));
           diffuseColor.rgb = mix(diffuseColor.rgb, rb * lum * 1.45, k);
         }`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         float slickRim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
-        totalEmissiveRadiance += vec3(0.42, 0.36, 1.0) * slickRim * uRim;`);
+        totalEmissiveRadiance += vec3(0.62, 0.5, 1.0) * slickRim * uRim;
+        totalEmissiveRadiance += diffuseColor.rgb * uSelf;`);
   };
-  material.customProgramCacheKey = () => 'oil-slick-1';
+  material.customProgramCacheKey = () => 'oil-slick-b';
   return material;
 }
 
-// ---------------------------------------------------------------- the light it reflects
-
-/**
- * The character's own surroundings to reflect: violet above, a magenta light on one side and a cyan one on the
- * other, a soft lilac key from the front, near black below. The room the app uses for the other masks is white,
- * and dark glossy tentacles mirroring a white room look like steel.
- */
-function alienEnv() {
+/** A purple world, as in the picture, but with a soft white key from the front so the skin keeps its colours. */
+function env() {
   const S = 64;
-  const face = (paint) => {
-    const c = Object.assign(document.createElement('canvas'), { width: S, height: S });
-    paint(c.getContext('2d'));
-    return c;
-  };
-  const side = (spot, spotSize = 0.5) => face((g) => {
+  const face = (paint) => { const c = Object.assign(document.createElement('canvas'), { width: S, height: S }); paint(c.getContext('2d')); return c; };
+  const side = (spot, size = 0.5, y = 0.4) => face((g) => {
     const grad = g.createLinearGradient(0, 0, 0, S);
-    grad.addColorStop(0, '#2a1450');
-    grad.addColorStop(0.45, '#5b2a9e');
-    grad.addColorStop(0.62, '#3a1d6a');
-    grad.addColorStop(1, '#07040d');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, S, S);
+    grad.addColorStop(0, '#4a1fb0'); grad.addColorStop(0.5, '#8a2cff'); grad.addColorStop(1, '#14082e');
+    g.fillStyle = grad; g.fillRect(0, 0, S, S);
     if (spot) {
-      const r = g.createRadialGradient(S / 2, S * 0.4, 0, S / 2, S * 0.4, S * spotSize);
-      r.addColorStop(0, spot);
-      r.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = r;
-      g.fillRect(0, 0, S, S);
+      const r = g.createRadialGradient(S / 2, S * y, 0, S / 2, S * y, S * size);
+      r.addColorStop(0, spot); r.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = r; g.fillRect(0, 0, S, S);
     }
   });
-  const top = face((g) => {
-    const r = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.7);
-    r.addColorStop(0, '#b48cff');
-    r.addColorStop(1, '#2a1450');
-    g.fillStyle = r;
-    g.fillRect(0, 0, S, S);
-  });
-  const bottom = face((g) => { g.fillStyle = '#06030b'; g.fillRect(0, 0, S, S); });
-  // +X, -X, +Y, -Y, +Z (toward the camera), -Z
-  const tex = new THREE.CubeTexture([
-    side('rgba(255,90,210,1)'), side('rgba(80,240,255,1)'), top, bottom, side('rgba(236,222,255,1)', 0.7), side(null),
-  ]);
+  const top = face((g) => { const r = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.7); r.addColorStop(0, '#d8c8ff'); r.addColorStop(1, '#5a2ad0'); g.fillStyle = r; g.fillRect(0, 0, S, S); });
+  const bottom = face((g) => { g.fillStyle = '#1a0a3a'; g.fillRect(0, 0, S, S); });
+  const tex = new THREE.CubeTexture([side('rgba(255,140,230,1)'), side('rgba(120,240,255,1)'), top, bottom, side('rgba(255,255,255,1)', 0.75, 0.35), side(null)]);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
-
-// ---------------------------------------------------------------- built once
 
 let cache = null;
 function assets() {
   if (cache) return cache;
   const rand = rng(20261128);
   const shell = buildShell();
-  // a longer, broader nose than the satyr's, as in the picture
+  // a small alien nose: a soft bump with two dark slits, the tentacles grow out from beside it
   const nose = new THREE.SphereGeometry(1, 24, 16);
-  nose.scale(1.9, 3.3, 1.85);
-  const np = on(0, 0.3, 0.1);
+  nose.scale(0.95, 0.55, 0.32); // almost no nose: a faint rise with two slits
+  const np = on(0, -1.6, -0.05);
   nose.translate(np.x, np.y, np.z);
-  // a solid core behind the beard, so nothing shows between the tentacles
-  const core = new THREE.SphereGeometry(1, 20, 14);
-  core.scale(6.0, 7.4, 4.0).translate(0, -11.6, 2.4).translate(-JAW_PIVOT.x, -JAW_PIVOT.y, -JAW_PIVOT.z);
+  const nostrils = [-1, 1].map((sgn) => {
+    const g = new THREE.SphereGeometry(1, 14, 10);
+    g.scale(0.26, 0.11, 0.2).rotateZ(sgn * 0.6);
+    const q = on(sgn * 0.42, -1.85, 0.22);
+    return tint(g.translate(q.x, q.y, q.z), col(0x2a1640));
+  });
+  const core = new THREE.SphereGeometry(1, 24, 18);
+  core.scale(9.2, 12, 6.8).translate(0, -18, 3.6).translate(-JAW_PIVOT.x, -JAW_PIVOT.y, -JAW_PIVOT.z);
+  const cap = shell.cap.clone();
+  cap.translate(-C[0], -C[1], -C[2]).scale(1.08, 1.08, 1.07).translate(C[0], C[1] + 0.6, C[2] - 0.9);
   cache = {
-    skin: merge([shell.skin, tint(nose, SKIN_LIGHT)]),
-    dark: merge([shell.cap, ...buildHair(rand)]),
-    core: tint(core, new THREE.Color().copy(HAIR).multiplyScalar(0.7)),
-    head: buildTentacles([...hornSpecs(), ...moustacheSpecs(), ...crownSpecs(rand), ...backSpecs(rand)]),
+    skin: merge([paintFace(shell.skin), tint(nose, col(0x8f8cff)), ...nostrils]),
+    cap: tint(cap, CHAR),
+    core: tint(core, col(0x1f1b22)),
+    hair: buildTentacles(hairSpecs(rand), { rings: true }),
+    face: buildTentacles(faceSpecs()),
     beard: buildTentacles(beardSpecs(rand)),
-    env: alienEnv(),
-    eyeGeo: new THREE.SphereGeometry(2.5, 32, 24),
-    ringGeo: new THREE.TorusGeometry(2.4, 0.24, 12, 48),
-    lidGeo: new THREE.SphereGeometry(2.66, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-    mouthGeo: new THREE.SphereGeometry(1, 20, 14),
-    browGeo: [-1, 1].map((sgn) => {
-      const pivot = on(sgn * 4.4, 6.0, 0.6);
-      const geo = taperedTube([on(sgn * 1.2, 5.2, 0.5), on(sgn * 4.4, 6.25, 0.8), on(sgn * 7.6, 5.8, 0.55)], {
-        radial: 8, segments: 14, radius: (t) => 1.0 - 0.45 * t, color: HAIR,
-      }).translate(-pivot.x, -pivot.y, -pivot.z);
-      return { geo, pivot };
-    }),
+    env: env(),
+    // small black orbs that bulge from the sides of the face, a thin gold rim, puffy pale lids round them
+    eyeGeo: new THREE.SphereGeometry(2.1, 32, 24),
+    ringGeo: new THREE.TorusGeometry(1.98, 0.14, 10, 48),
+    puffGeo: new THREE.TorusGeometry(2.3, 0.46, 16, 48),
+    lidGeo: new THREE.SphereGeometry(2.22, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
   };
   return cache;
 }
 
-// no iridescence on the tentacles: on a dark, glossy surface it turns to chrome
-const WET = { roughness: 0.4, metalness: 0, clearcoat: 0.3, clearcoatRoughness: 0.16, envMapIntensity: 0.9 };
+const WET = { roughness: 0.3, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.1, envMapIntensity: 0.75 };
 
 function create() {
   const a = assets();
   const root = new THREE.Group();
-  const slick = { uTime: { value: 0 }, uSlick: { value: 0.5 }, uRim: { value: 0.22 } };
+  const slick = { uTime: { value: 0 }, uSlick: { value: 0.22 }, uRim: { value: 0.3 }, uSelf: { value: 0.22 } };
   const skinMat = oilSlick(new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.15, iridescence: 0.5, iridescenceIOR: 1.5,
-    iridescenceThicknessRange: [220, 520], envMapIntensity: 0.8,
+    vertexColors: true, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.08, iridescence: 0.45, iridescenceIOR: 1.5,
+    iridescenceThicknessRange: [220, 520], envMapIntensity: 0.55,
   }), slick);
-  const lidMat = oilSlick(new THREE.MeshPhysicalMaterial({ color: SKIN, roughness: 0.3, clearcoat: 0.6, iridescence: 0.4, envMapIntensity: 0.7 }), slick);
-  const darkMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.2, envMapIntensity: 0.35 });
-  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x020204, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.7 });
-  const amber = new THREE.MeshStandardMaterial({ color: 0xffa52e, emissive: 0xff8a1a, emissiveIntensity: 0.6, roughness: 0.3 });
+  const lidMat = oilSlick(new THREE.MeshPhysicalMaterial({ color: LAV, roughness: 0.25, clearcoat: 0.6, envMapIntensity: 0.55 }), slick);
+  const darkMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, clearcoat: 0.2, envMapIntensity: 0.4 });
+  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x020204, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.8 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffb03a, emissive: 0xff8a1a, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.4 });
   const ringGlow = new THREE.MeshBasicMaterial({ color: 0xff9a2a });
-  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x120a22, roughness: 0.6 });
+  const lipMat = new THREE.MeshPhysicalMaterial({ color: 0xe9d2f6, roughness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.1, sheen: 0.5, sheenColor: 0xffe6f6, envMapIntensity: 0.5 });
+  const puffMat = oilSlick(new THREE.MeshPhysicalMaterial({ color: 0x9fa6ff, roughness: 0.3, clearcoat: 0.5, envMapIntensity: 0.5 }), slick);
+  for (const m of [skinMat, lidMat, darkMat, eyeMat, gold, lipMat, puffMat]) m.envMap = a.env;
 
-  root.add(new THREE.Mesh(a.skin, skinMat), new THREE.Mesh(a.dark, darkMat));
-
+  root.add(new THREE.Mesh(a.skin, skinMat), new THREE.Mesh(a.cap, darkMat));
   const eyes = [-1, 1].map((sgn) => {
-    const centre = on(sgn * 4.45, 3.0, -0.6);
+    const centre = on(sgn * 5.0, 3.7, 0.3);
     const g = new THREE.Group();
     g.position.copy(centre);
-    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normalAt(centre));
-    const ring = new THREE.Mesh(a.ringGeo, amber);
-    ring.position.z = 0.78;
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), V(sgn * 0.55, 0.06, 0.83).normalize());
+    const orb = new THREE.Mesh(a.eyeGeo, eyeMat);
+    orb.position.z = 0.6; // it bulges
+    const ring = new THREE.Mesh(a.ringGeo, gold);
+    ring.position.z = 1.3; // on the orb, where it leaves the lids
     ring.userData.glowMaterial = ringGlow;
-    const upper = new THREE.Mesh(a.lidGeo, lidMat);
-    const lower = new THREE.Mesh(a.lidGeo, lidMat);
+    const puff = new THREE.Mesh(a.puffGeo, puffMat);
+    puff.position.z = -0.25; // sunk into the face, so it rises out of it rather than sitting on it
+    const upper = new THREE.Mesh(a.lidGeo, lidMat), lower = new THREE.Mesh(a.lidGeo, lidMat);
+    upper.position.z = lower.position.z = 0.6;
     lower.scale.y = -1;
-    g.add(new THREE.Mesh(a.eyeGeo, eyeMat), ring, upper, lower);
+    g.add(orb, ring, puff, upper, lower);
     root.add(g);
     return { upper, lower };
   });
+  // thin pale lips that take the shape of the words
+  const lips = createLips((x, y) => { const p = on(x, y, 0); return { p, n: normalAt(p) }; }, { x: 0, y: -4.9, halfWidth: 2.1 },
+    lipMat, new THREE.MeshStandardMaterial({ color: 0x1a0822, roughness: 0.7, side: THREE.DoubleSide }));
+  root.add(lips.object);
 
-  const brows = a.browGeo.map(({ geo, pivot }) => {
-    const m = new THREE.Mesh(geo, darkMat);
-    m.position.copy(pivot);
-    root.add(m);
-    return { mesh: m, y: pivot.y };
-  });
-
-  const mouth = new THREE.Mesh(a.mouthGeo, mouthMat);
-  mouth.position.copy(on(0, -5.4, -0.05));
-  root.add(mouth);
-
-  for (const m of [skinMat, lidMat, darkMat, eyeMat, amber, mouthMat]) m.envMap = a.env;
   const looks = {
     tube: { ...WET, envMap: a.env },
-    sucker: { roughness: 0.26, clearcoat: 0.6, clearcoatRoughness: 0.1, iridescence: 0.5, envMapIntensity: 0.9, envMap: a.env },
+    sucker: { roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08, iridescence: 0.4, envMapIntensity: 0.9, envMap: a.env },
   };
-  const headShape = { center: C, radii: R };
-  const headT = createTentacles(a.head, looks, headShape);
-  root.add(headT.object);
-
-  // the beard hangs from the jaw: it opens with the mouth, and the physics feels it
+  const head = { center: C, radii: R };
+  const hairT = createTentacles(a.hair, { ...looks, tube: { ...looks.tube, envMapIntensity: 0.6 } }, head);
+  const faceT = createTentacles(a.face, looks, head);
+  root.add(hairT.object, faceT.object);
   const jaw = new THREE.Group();
   jaw.position.copy(JAW_PIVOT);
-  const beardT = createTentacles(a.beard, looks, headShape);
+  const beardT = createTentacles(a.beard, { ...looks, tube: { ...looks.tube, envMapIntensity: 0.5 } }, head);
   beardT.object.position.copy(JAW_PIVOT).negate();
   jaw.add(new THREE.Mesh(a.core, darkMat), beardT.object);
   root.add(jaw);
@@ -315,43 +335,35 @@ function create() {
     eyes.forEach((e, i) => {
       const side = i ? 'Left' : 'Right';
       const blink = b(blend, `eyeBlink${side}`), squint = b(blend, `eyeSquint${side}`), wide = b(blend, `eyeWide${side}`);
-      e.upper.rotation.x = (-52 - 14 * wide + 122 * Math.min(1, blink * 1.15) + 12 * squint) * D2R;
-      e.lower.rotation.x = -(-58 + 30 * squint + 40 * blink) * D2R;
-    });
-    brows.forEach((br, i) => {
-      const side = i ? 'Left' : 'Right', sgn = i ? 1 : -1;
-      const down = b(blend, `browDown${side}`), up = b(blend, `browOuterUp${side}`), inner = b(blend, 'browInnerUp');
-      br.mesh.rotation.z = sgn * (0.34 * down - 0.26 * inner + 0.1 * up);
-      br.mesh.position.y = br.y - 0.75 * down + 0.8 * up + 0.35 * inner;
+      e.upper.rotation.x = (-58 - 14 * wide + 128 * Math.min(1, blink * 1.15) + 12 * squint) * D2R;
+      e.lower.rotation.x = -(-62 + 30 * squint + 40 * blink) * D2R;
     });
     const open = b(blend, 'jawOpen');
-    const pucker = Math.max(b(blend, 'mouthPucker'), b(blend, 'mouthFunnel'));
-    const smile = (b(blend, 'mouthSmileLeft') + b(blend, 'mouthSmileRight')) / 2;
-    mouth.scale.set(2.3 * (1 - 0.35 * pucker + 0.25 * smile), 0.2 + 2.1 * open, 0.9);
-    mouth.position.y = -5.4 - 0.9 * open;
+    lips.update(blend);
     jaw.rotation.x = 0.22 * open;
-
     slick.uTime.value = time;
-    const lively = headT.update({ dt, time, blend, angVel, glow });
+    const lively = faceT.update({ dt, time, blend, angVel, glow });
+    hairT.update({ dt, time, blend, angVel, glow });
     beardT.update({ dt, time, blend, angVel, glow });
-    // the eye rings breathe with the beard's light
-    const pulse = 0.5 + 0.5 * Math.sin(time * 2.1);
-    amber.emissiveIntensity = (0.25 + 0.3 * lively.energy + 0.15 * pulse) * glow;
-    ringGlow.color.setRGB(1.0, 0.55, 0.12).multiplyScalar((0.2 + 0.55 * lively.energy + 0.2 * pulse) * glow);
+    gold.emissiveIntensity = (0.2 + 0.25 * lively.energy) * glow;
+    ringGlow.color.setRGB(1.0, 0.55, 0.12).multiplyScalar((0.15 + 0.4 * lively.energy) * glow);
   }
   update({ dt: 0, time: 0, blend: {}, angVel: new THREE.Vector3() });
   return {
     object: root,
     update,
-    dispose() { headT.dispose(); beardT.dispose(); for (const m of [skinMat, lidMat, darkMat, eyeMat, amber, ringGlow, mouthMat]) m.dispose(); },
+    dispose() {
+      hairT.dispose(); faceT.dispose(); beardT.dispose(); lips.dispose();
+      for (const m of [skinMat, lidMat, darkMat, eyeMat, gold, ringGlow, lipMat, puffMat]) m.dispose();
+    },
   };
 }
 
 export const living = {
   id: 'living',
   name: 'Living Satyr',
-  note: 'Living tentacles: they swing with your head, writhe, and glow as you talk',
-  swatch: ['#7f86ea', '#b6f074', '#ff9638'],
+  note: 'Living tentacles that swing with your head and glow as you talk; lips that follow your words',
+  swatch: ['#7d8cff', '#cdf562', '#ff8f2e'],
   body: 'pearl',
   create,
 };

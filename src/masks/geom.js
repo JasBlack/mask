@@ -33,7 +33,7 @@ export function taperedTube(points, { radius, radial = 8, segments = 24, color =
   for (let i = 0; i < segments; i++) {
     for (let j = 0; j < radial; j++) {
       const a = i * ring + j, b = a + ring;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      idx.push(a, a + 1, b, b, a + 1, b + 1); // facing out (it was in: every tube showed its inside, lit from behind)
     }
   }
   const geo = new THREE.BufferGeometry();

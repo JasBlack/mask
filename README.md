@@ -162,13 +162,24 @@ shape of your face and disappears in profile, so it does not hide anyone.
 They are generated in code (`src/masks/`), in the same head space an imported model lands in, and are the place
 to look for how a mask is driven by expression.
 
-- **Living Satyr** (`living.js`): the satyr with every tentacle alive. Horns, moustache, beard, crown and the
-  tentacles at the back swing and lag when you move your head, writhe on their own, and bands of light run down
-  them, faster and brighter while you talk (it reads your jaw). Suckers light up as the light reaches them. Oil-slick
-  skin that shifts colour with the angle. The beard hangs from the jaw, so it moves when you speak.
+- **Living Satyr** (`living.js`): the character in the owner's picture, alive. Small black eyes bulging from the
+  sides of the face, almost no nose, thin pale lips that take the shape of your words, painted pastel cheeks.
+  Pearly tentacles grow from beside the nose, fan out past the mouth and snake round the sides of the head; a pile
+  of thick charcoal tentacles for hair, horns arching out of it, a long dark curly beard with bright stripes. Every
+  tentacle swings and lags when you move your head, writhes on its own, and has light running down it, faster and
+  brighter while you talk. The beard hangs from the jaw, so it moves when you speak.
 - **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.
 - **Paper Bag** (`bag.js`): a drawn face that blinks and talks.
+
+### How the lips follow your words
+
+The face tracker reads how your mouth is shaped, not only how far it is open: the jaw, the lips rounded for "oo",
+stretched for "ee", pressed shut for "m", "b" and "p", the lower lip rolled in for "f" and "v", the corners up or
+down, the mouth pulled to one side. The Living Satyr's lips (`src/masks/lips.js`) are rebuilt from those readings
+on every frame, so they make the shape of the sound rather than flapping. Normal speech barely opens the jaw, so the
+opening is scaled up enough to read. With the `rtmw3d` engine only the jaw, smile and pucker are read, so the lips
+are simpler there.
 
 ### How the living tentacles work
 
