@@ -7,22 +7,22 @@
 import * as THREE from 'three';
 import { taperedTube, tint, merge, Sway, rng, smooth } from './geom.js';
 
-const C = [0, 1.6, -2.4]; // centre of the head shell
-const R = [10, 13, 12]; // its radii
-const D2R = Math.PI / 180;
+export const C = [0, 1.6, -2.4]; // centre of the head shell
+export const R = [10, 13, 12]; // its radii
+export const D2R = Math.PI / 180;
 
 const col = (hex) => new THREE.Color(hex);
-const SKIN = col(0x7f86ea), SKIN_LIGHT = col(0xaab2f7), HAIR = col(0x1c1424), HAIR_HI = col(0x3d2e52);
-const CYAN = col(0x55e8d6), YELLOW = col(0xf4ea62), ORANGE = col(0xff9638);
-const PEARL = col(0xefeafc), LIME = col(0xb6f074), PINK = col(0xf279c2), TEAL = col(0x52dccb), VIOLET = col(0x8f6fe0);
+export const SKIN = col(0x7f86ea), SKIN_LIGHT = col(0xaab2f7), HAIR = col(0x1c1424), HAIR_HI = col(0x3d2e52);
+export const CYAN = col(0x55e8d6), YELLOW = col(0xf4ea62), ORANGE = col(0xff9638);
+export const PEARL = col(0xefeafc), LIME = col(0xb6f074), PINK = col(0xf279c2), TEAL = col(0x52dccb), VIOLET = col(0x8f6fe0);
 
-const jawTaper = (y) => 1 - 0.14 * smooth(-0.25, -0.95, (y - C[1]) / R[1]);
+export const jawTaper = (y) => 1 - 0.14 * smooth(-0.25, -0.95, (y - C[1]) / R[1]);
 /** Front surface of the shell at (x, y), pushed out by `lift`. */
-function on(x, y, lift = 0) {
+export function on(x, y, lift = 0) {
   const k = 1 - (x / (R[0] * jawTaper(y))) ** 2 - ((y - C[1]) / R[1]) ** 2;
   return new THREE.Vector3(x, y, C[2] + R[2] * Math.sqrt(Math.max(k, 0.0004)) + lift);
 }
-function normalAt(p) {
+export function normalAt(p) {
   return new THREE.Vector3((p.x - C[0]) / R[0] ** 2, (p.y - C[1]) / R[1] ** 2, (p.z - C[2]) / R[2] ** 2).normalize();
 }
 
@@ -30,7 +30,7 @@ function rainbow(t, out) {
   return t < 0.5 ? out.copy(CYAN).lerp(YELLOW, t * 2) : out.copy(YELLOW).lerp(ORANGE, t * 2 - 1);
 }
 
-function buildShell() {
+export function buildShell() {
   const g = new THREE.SphereGeometry(1, 64, 44);
   const p = g.attributes.position;
   const colors = new Float32Array(p.count * 3);
@@ -90,13 +90,13 @@ function buildShell() {
 
 /** A point on the skull, `lift` above the shell: `el` runs from the forehead (0) over the top (90) to the nape (180),
  *  `az` leans it toward the wearer's left (+) or right (-). */
-function skull(el, az, lift) {
+export function skull(el, az, lift) {
   const e = el * D2R, a = az * D2R;
   const dx = Math.sin(e) * Math.sin(a), dy = Math.sin(e) * Math.cos(a), dz = Math.cos(e);
   return new THREE.Vector3(C[0] + dx * (R[0] + lift), C[1] + dy * (R[1] + lift), C[2] + dz * (R[2] + lift));
 }
 
-function buildHair(rand) {
+export function buildHair(rand) {
   const parts = [];
   const c = new THREE.Color();
   const N = 15;

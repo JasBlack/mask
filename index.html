@@ -32,7 +32,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.4.0">
+<body data-ui="dark" data-tool="mask" data-version="0.5.0">
 
 <header class="topbar">
   <div class="hl">
@@ -241,6 +241,8 @@
         <option value="vivid">vivid</option>
       </select>
       <p class="hint">a look for the whole picture, under the mask</p>
+      <label class="control" style="margin-top:12px"><span class="control-top"><span>glow</span><output id="glow-val"></output></span><input type="range" id="glow" min="0" max="2" step="0.05" value="1"></label>
+      <p class="hint">how brightly the character's tentacles and eyes shine, and how far the light spills</p>
     </section>
   </aside>
 </main>

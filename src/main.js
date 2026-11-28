@@ -11,6 +11,7 @@ import { createWholeBody } from './tracking/wholeBody.js';
 import { CANON, FACE_OVAL } from './tracking/canonical.js';
 import { Stage, IDENTITY_FIT } from './render/stage.js';
 import { satyr } from './masks/satyr.js';
+import { living } from './masks/living.js';
 import { helm } from './masks/helm.js';
 import { bag } from './masks/bag.js';
 import { loadGlbMask } from './masks/glb.js';
@@ -29,7 +30,7 @@ const els = {
   underlay: $('underlay'), strict: $('strict'), keepAudio: $('keep-audio'),
   exportBusy: $('export-busy'), exportCancel: $('export-cancel'), meter: $('meter'), meterFill: $('meter-fill'), saveNote: $('save-note'),
   fitReset: $('fit-reset'), fitPoints: $('fit-points'), guideHead: $('guide-head'), coverage: $('coverage'),
-  margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), enginePick: $('engine-pick'), look: $('look'),
+  margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), enginePick: $('engine-pick'), look: $('look'), glow: $('glow'), glowVal: $('glow-val'),
   scrubrow: $('scrubrow'), scrub: $('scrub'), time: $('time'), duration: $('duration'), sound: $('sound'),
   pins: $('pins'), fitbar: $('fitbar'), fitApply: $('fit-apply'), fitCancel: $('fit-cancel'),
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
@@ -51,11 +52,11 @@ const token = (name) => getComputedStyle(document.body).getPropertyValue(name).t
 stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage: token('--stage') });
 
 const prefs = store.load('prefs', {
-  mask: 'satyr', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe',
+  mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1,
 });
 const fits = store.load('fits', {});
-const masks = [satyr, helm, bag];
+const masks = [living, satyr, helm, bag];
 
 const state = {
   kind: null, // 'camera' | 'file'
@@ -753,6 +754,12 @@ els.margin.addEventListener('input', () => {
   redraw();
 });
 els.look.addEventListener('input', () => { stage.settings.look = els.look.value; savePref('look', els.look.value); redraw(); });
+els.glow.addEventListener('input', () => {
+  stage.settings.glow = Number(els.glow.value);
+  els.glowVal.textContent = stage.settings.glow.toFixed(2);
+  savePref('glow', stage.settings.glow);
+  redraw();
+});
 els.people.addEventListener('change', async () => {
   prefs.peopleChosen = true;
   savePref('people', Number(els.people.value));
@@ -828,7 +835,7 @@ window.addEventListener('keydown', (e) => {
 async function init() {
   Object.assign(stage.settings, {
     underlay: prefs.underlay, margin: prefs.margin, strict: prefs.strict, look: prefs.look, showMask: prefs.showMask,
-    character: prefs.character, scene: prefs.scene, build: prefs.build,
+    character: prefs.character, scene: prefs.scene, build: prefs.build, glow: prefs.glow,
   });
   stage.scenery.set(prefs.stageLook);
   setSeg(els.scene, prefs.scene);
@@ -844,6 +851,9 @@ async function init() {
   paintRange(els.margin);
   els.marginVal.textContent = Number(prefs.margin).toFixed(2);
   els.look.value = prefs.look;
+  els.glow.value = prefs.glow;
+  paintRange(els.glow);
+  els.glowVal.textContent = Number(prefs.glow).toFixed(2);
   // covering one person was the old default: everyone else walked through bare. Four, unless chosen
   if (!prefs.peopleChosen) prefs.people = 4;
   els.people.value = String(prefs.people);

@@ -40,7 +40,8 @@ On the right:
 - **Body.** How thick the whole-body figure is, or how big a rigged character is.
 - **Tracking.** How far the cover reaches, how many people to cover (four unless you choose), the tracking
   engine (see below), and the tracking points.
-- **Picture.** A look for the whole picture.
+- **Picture.** A look for the whole picture, and `glow`: how brightly the character shines and how far its light
+  spills (0 turns it off).
 
 The lights by the title: `live` is a source running; `lock` is green while the face is tracked and violet while
 the mask is following the head from the body (in profile, or turned away); `rec` is recording. The green line
@@ -161,9 +162,27 @@ shape of your face and disappears in profile, so it does not hide anyone.
 They are generated in code (`src/masks/`), in the same head space an imported model lands in, and are the place
 to look for how a mask is driven by expression.
 
-- **Iridescent Satyr** (`satyr.js`): a procedural stand-in for the character sheet, until the sculpt exists.
+- **Living Satyr** (`living.js`): the satyr with every tentacle alive. Horns, moustache, beard, crown and the
+  tentacles at the back swing and lag when you move your head, writhe on their own, and bands of light run down
+  them, faster and brighter while you talk (it reads your jaw). Suckers light up as the light reaches them. Oil-slick
+  skin that shifts colour with the angle. The beard hangs from the jaw, so it moves when you speak.
+- **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.
 - **Paper Bag** (`bag.js`): a drawn face that blinks and talks.
+
+### How the living tentacles work
+
+`src/masks/tentacles.js` can give any mask living tentacles, from a list of resting shapes (where each grows from,
+how it curls, its thickness, colours, glow, suckers, how stiff and heavy it is).
+
+- **On the processor**, each tentacle is 12 points with a little physics: the first two ride on the head, the rest
+  have weight, keep their length, are pulled back toward their resting shape (firmly at the root, hardly at the
+  tip) and are kept out of the head. Waves of writhing are added on top, stronger while the head moves.
+- **On the graphics card**, one shader builds every tentacle from those points each frame: a smooth tube that
+  swells as a pulse of light passes, a neon stripe down one side, and rows of suckers.
+- **The glow** (`src/render/bloom.js`) draws the scene a second time with only what shines, blurs it at five sizes
+  and adds it over the picture. Everything else is drawn black in that pass, so a tentacle in front still hides the
+  light behind it, and the real background never blooms.
 
 ## Run it yourself
 

@@ -11,6 +11,7 @@ import { FACE, HOLD } from '../tracking/headTracker.js';
 import { createPuppet } from '../body/puppet.js';
 import { Cover } from './cover.js';
 import { Scenery } from './scenery.js';
+import { Glow } from './bloom.js';
 
 export const LOOKS = {
   none: 'none',
@@ -58,6 +59,7 @@ export class Stage {
 
     this.camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 1, 4000);
 
+    this.glow = new Glow(this.renderer);
     this.cover = new Cover();
     this.scenery = new Scenery();
     this.scene.add(this.scenery.group);
@@ -75,6 +77,7 @@ export class Stage {
       showGuide: false,
       showLandmarks: false,
       showMask: true,
+      glow: 1, // how bright what shines is, and how far its light spills (0: none)
     };
     this.fit = { ...IDENTITY_FIT };
     this.maskDef = null;
@@ -249,7 +252,7 @@ export class Stage {
         slot.angVel.lerp(_v, 0.35);
       }
       (slot.lastQuat ??= new THREE.Quaternion()).copy(t.quat);
-      slot.mask?.update?.({ dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel });
+      slot.mask?.update?.({ dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel, glow: settings.glow });
 
       // the figure is posed in the camera's own space: undo last frame's move onto a stage first, because a rig
       // measures its bones in world space
@@ -296,7 +299,8 @@ export class Stage {
     this.scenery.group.visible = staged;
     this.scene.background = staged ? this.scenery.background : null;
     this.scene.fog = staged && !this.scenery.panorama ? this.scenery.fog : null;
-    this.renderer.render(this.scene, staged ? this.scenery.camera : this.camera);
+    const camera = staged ? this.scenery.camera : this.camera;
+    this.renderer.render(this.scene, camera);
 
     // ---- 2D
     octx.save();
@@ -305,6 +309,7 @@ export class Stage {
     if (staged) {
       // a simulated place: the camera's picture is not drawn at all
       octx.drawImage(this.gl, 0, 0, w, h);
+      this._shine(camera);
       octx.restore();
       this.report.hidden = false;
       return;
@@ -326,6 +331,7 @@ export class Stage {
       this.cover.apply(octx, this.frame, tracks, { mode: settings.underlay, color: settings.underlayColor, margin: settings.margin, body: whole });
     }
     octx.drawImage(this.gl, 0, 0, w, h);
+    this._shine(camera);
 
     if (settings.showLandmarks) {
       octx.fillStyle = this.palette.accent;
@@ -345,6 +351,20 @@ export class Stage {
     }
     octx.restore();
     this.report.hidden = blind;
+  }
+
+  /**
+   * The glow, added over the picture: light that spills from whatever shines. It is a second render of the scene,
+   * so it comes after the first has been drawn into the picture (it reuses the renderer's canvas).
+   */
+  _shine(camera) {
+    const strength = this.settings.glow;
+    if (!(strength > 0) || !Glow.wanted(this.scene)) return;
+    this.glow.render(this.scene, camera, this.w, this.h, strength);
+    const { octx } = this;
+    octx.globalCompositeOperation = 'lighter';
+    octx.drawImage(this.gl, 0, 0, this.w, this.h);
+    octx.globalCompositeOperation = 'source-over';
   }
 
   _pixelate(x, y, w, h, block) {

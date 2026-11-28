@@ -15,8 +15,9 @@ await page.goto('http://127.0.0.1:5421/?delegate=cpu');
 await page.waitForFunction(() => window.__maskLayer, null, { timeout: 120000 });
 await page.screenshot({ path: `${outDir}/0-empty.png` });
 
+const builtIn = await page.$$eval('.tile', (els) => els.length);
 await page.setInputFiles('#glb-input', glb);
-await page.waitForFunction(() => document.querySelectorAll('.tile').length === 4);
+await page.waitForFunction((n) => document.querySelectorAll('.tile').length === n + 1, builtIn);
 console.log('masks:', await page.$$eval('.tile', (els) => els.map((e) => e.innerText.trim())), '|', await page.textContent('#mask-hint'));
 console.log('coverage:', await page.textContent('#coverage'));
 

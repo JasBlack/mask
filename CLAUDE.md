@@ -54,7 +54,11 @@ src/body/rig.js               drives any humanoid skeleton in a .glb from the tr
 src/render/stage.js           frame copy -> cover -> 3D -> finished picture; on a stage, the simulated place instead
 src/render/cover.js           what hides the real person: segment labels + solid head in 3D + face and limbs
 src/render/scenery.js         the stages: sky, floor, dot grid, shadows, a 360 picture
-src/masks/                    satyr.js, helm.js, bag.js (made in code), glb.js (imported models), geom.js
+src/render/bloom.js           the glow: what shines drawn again, blurred at five sizes, added over the picture
+src/render/fx.js              GLOW_PASS, the uniform the masks' shaders read during the glow render
+src/masks/                    living.js, satyr.js, helm.js, bag.js (made in code), glb.js (imported models), geom.js
+src/masks/tentacles.js        living tentacles for any mask: 12-point physics per tentacle, tubes and suckers built
+                              by a shader from a float texture, travelling light
 src/export/exporter.js        frame-by-frame export, live recorder, both constant frame rate
 src/storage.js                localStorage under mask-v1.*, imported .glb files in IndexedDB
 public/                       icons, og.jpg, site.webmanifest, LICENSES/, .nojekyll (+ mediapipe/, models/: not in git;
@@ -129,6 +133,8 @@ Works (checked in headless Chromium, software rendering, on public sample footag
 - Export: H.264 MP4, constant frame rate, frames in = frames out, sound carried over.
 - Record: H.264 MP4 at a constant 30 frames a second.
 - `.glb` import with ARKit shape keys, fit by points, fit sliders and reset, light and dark, phone width.
+- Living Satyr (0.5.0): tentacles swing, writhe and glow on the turning clips, over the camera and on a stage;
+  no face pixels shown across 192 frames with it on (leak test), export frames in = frames out with the glow.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -143,12 +149,14 @@ Known limits:
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
 - Record has no sound. Export holds the whole output in memory, so very long videos may not fit.
-- The Iridescent Satyr is made in code from the character sheet: a stand-in until the sculpt exists as a `.glb`.
+- The Iridescent and Living Satyrs are made in code from the character sheet: stand-ins until the sculpt exists as
+  a `.glb`. The living tentacles can be hung on any mask (`tentacles.js`); on an imported head they are not yet.
 
 Unverified:
 
 - A real camera and a real graphics card (so no real-time frame rate has been measured), Safari, phones. The rtmw3d
-  engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. The owner's
+  engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. Nor
+  has the Living Satyr's glow pass (about 25 ms a frame in software rendering here). The owner's
   own recordings from the live site (camera, Mac) showed the head-only cover was not enough in profile: that is
   what the segmenter cover is for. It has not been seen on a real camera yet.
 - VRM and Ready Player Me files: bone naming is handled, but only Mixamo rigs have been run.
@@ -183,7 +191,14 @@ Unverified:
 - Rigs name their spine bones either way up (Meshy: Spine02 is at the hips). `findHumanoid` takes the spine
   from the chain between neck and hips, and `createRig` turns bones parents first by their depth in the tree.
 - Dark, glossy three.js materials with iridescence render as chrome. The mask's dark parts have their own
-  material with none.
+  material with none. Clearcoat does the same to thin tubes, and so does a low roughness under the app's white
+  room light: the Living Satyr's tentacles have little clearcoat, roughness 0.4, and the character carries its own
+  violet environment (`alienEnv` in `living.js`), so dark tentacles read dark with coloured rims, as in the picture.
+- The glow is a second render into the renderer's canvas. `Stage._shine` runs it only after the first render has
+  been drawn into the picture, and adds it with `lighter`. Objects shine by `userData.glowSelf` (their shader
+  writes its glow when `GLOW_PASS` is 1) or `userData.glowMaterial`; everything else is swapped to black for it.
+- Tentacle meshes have no real positions on the processor (the shader places every vertex): `frustumCulled` is off,
+  and the resting shape is stored in `position` only so bounding boxes, the thumbnail and coverage checks work.
 - The hair cap of the satyr is laid out meridian by meridian down to the hairline, so its edge is smooth. Cutting
   triangles out of a sphere by a threshold gives a stepped edge.
 - `renderer.setSize` is changed and put back by `Stage.thumbnail`; call it only between frames.
