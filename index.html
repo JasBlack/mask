@@ -32,7 +32,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.5.1">
+<body data-ui="dark" data-tool="mask" data-version="0.5.2">
 
 <header class="topbar">
   <div class="hl">
@@ -59,9 +59,9 @@
   <aside class="column" id="setup">
     <section class="panel">
       <div class="panel-title"><b>source</b><span>what to cover</span></div>
-      <button type="button" class="key primary wide" data-do="open" disabled>open video</button>
+      <button type="button" class="key primary wide" data-do="open">open video</button>
       <div class="keys-row">
-        <button type="button" class="key" id="camera" disabled>camera</button>
+        <button type="button" class="key" id="camera">camera</button>
         <button type="button" class="key toggle" id="mirror" aria-pressed="false" title="Flip the picture left to right (M)">mirror</button>
       </div>
       <select id="camera-select" aria-label="Which camera" hidden></select>
@@ -140,10 +140,15 @@
       <section class="panel stage-card" id="empty">
         <p>open a video or start the camera</p>
         <div class="keys-row">
-          <button type="button" class="key primary" data-do="open" disabled>open video</button>
-          <button type="button" class="key" id="empty-camera" disabled>camera</button>
+          <button type="button" class="key primary" data-do="open">open video</button>
+          <button type="button" class="key" id="empty-camera">camera</button>
         </div>
         <p class="hint">a mask is on every frame before it is shown or saved</p>
+      </section>
+
+      <section class="panel stage-card" id="waiting" hidden>
+        <p id="waiting-text">getting the tracker ready</p>
+        <p class="hint">nothing is shown until every frame can be masked. the first visit downloads it; after that it is kept on this device</p>
       </section>
 
       <div class="pins" id="pins" hidden>

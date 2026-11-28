@@ -5,6 +5,8 @@
 // Nothing here is loaded until the engine is chosen. The models are kept in the browser's cache storage after the
 // first download, so they are fetched once.
 
+import { fetchCached } from '../files.js';
+
 const MODELS = {
   det: 'models/rtmdet-n-person.onnx',
   pose: 'models/rtmw3d-l.onnx',
@@ -14,31 +16,11 @@ const POSE_W = 288, POSE_H = 384;
 // RTMDet was trained on BGR pictures, RTMW3D on RGB, both with the ImageNet mean and spread in 0-255 units
 const MEAN = [123.675, 116.28, 103.53], STD = [58.395, 57.12, 57.375];
 
-async function fetchModel(path, onProgress) {
-  const url = new URL(path, document.baseURI).href;
-  let cache = null;
-  try { cache = await caches.open('mask-layer-models-v1'); } catch { /* no cache storage: fetch every time */ }
-  const hit = await cache?.match(url);
-  if (hit) { onProgress?.(1, 0); return new Uint8Array(await hit.arrayBuffer()); }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`could not download ${path} (${res.status})`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const parts = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    got += value.length;
-    // (a compressed transfer counts more bytes than it says; without a length, only the bytes so far are known)
-    onProgress?.(total ? Math.min(0.99, got / total) : NaN, got);
-  }
-  const bytes = new Uint8Array(got);
-  let o = 0;
-  for (const p of parts) { bytes.set(p, o); o += p.length; }
-  try { await cache?.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { /* full: fetch next time */ }
-  return bytes;
+/** A model, kept on the device after the first time. onProgress: (fraction, 0), or (NaN, bytes) when the size is unknown. */
+function fetchModel(path, onProgress) {
+  return fetchCached([path], {
+    onProgress: (n, total) => (total ? onProgress?.(n >= total ? 1 : Math.min(0.99, n / total), 0) : onProgress?.(NaN, n)),
+  });
 }
 
 /**

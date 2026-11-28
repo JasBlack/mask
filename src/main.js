@@ -36,6 +36,7 @@ const els = {
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
   skyRow: $('sky-row'), skyOpen: $('sky-open'), skyClear: $('sky-clear'), skyInput: $('sky-input'),
   build: $('build'), buildVal: $('build-val'), bodyHint: $('body-hint'),
+  waiting: $('waiting'), waitingText: $('waiting-text'),
 };
 const exportKeys = all('[data-do=export]');
 const recordKeys = all('[data-do=record]');
@@ -74,6 +75,7 @@ const state = {
   manual: false,
   busy: false,
   again: false,
+  held: false, // a video opened before the tracker was ready, waiting at its start
 };
 
 const pressed = (el) => el.getAttribute('aria-pressed') === 'true';
@@ -109,7 +111,8 @@ function applyFit({ quiet = false } = {}) {
     paintRange(el);
     el.closest('.control').querySelector('output').textContent = Number(fit[key]).toFixed(digits(el));
   }
-  const gaps = stage.coverageGaps();
+  // (measuring the mask builds it: that waits until the tracker is ready, like the pictures)
+  const gaps = tracker ? stage.coverageGaps() : [];
   els.coverage.classList.toggle('warn', gaps.length > 0);
   els.coverage.textContent = gaps.length
     ? `at this fit the mask does not reach ${gaps.join(', ')}. the cover under it still hides the face`
@@ -122,17 +125,42 @@ for (const el of fitSliders) {
   el.addEventListener('input', () => { currentFit()[el.dataset.fit] = Number(el.value); applyFit(); });
 }
 
+/** A placeholder for a mask's picture, in its own colours: the pictures are drawn once the tracker is ready. */
+function swatch(m) {
+  const c = Object.assign(document.createElement('canvas'), { width: 88, height: 88 });
+  const g = c.getContext('2d');
+  const [a = '#555', b = a, d = b] = m.swatch ?? [];
+  const grad = g.createRadialGradient(44, 40, 4, 44, 44, 44);
+  grad.addColorStop(0, d); grad.addColorStop(0.45, a); grad.addColorStop(1, b);
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(44, 44, 30, 0, Math.PI * 2); g.fill();
+  return c.toDataURL('image/png');
+}
+
+/** Draw each mask's picture, one at a time when the page is idle: building them holds the page for a while. */
+function drawThumbnails() {
+  const next = masks.find((m) => !m.thumb);
+  if (!next) return;
+  const idle = window.requestIdleCallback ?? ((f) => setTimeout(f, 50));
+  idle(() => {
+    if (!next.thumb) next.thumb = stage.thumbnail(next);
+    renderMaskList();
+    drawThumbnails();
+  });
+}
+
 function renderMaskList() {
   els.masks.replaceChildren();
   for (const m of masks) {
-    m.thumb ??= stage.thumbnail(m);
+    // before the tracker is ready, the pictures wait (they hold the page); a mask added later is drawn at once
+    if (!m.thumb && tracker) m.thumb = stage.thumbnail(m);
     const b = document.createElement('button');
     b.className = 'tile';
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(m.id === currentMask().id));
     const img = document.createElement('img');
-    img.src = m.thumb;
+    img.src = m.thumb ?? (m.placeholder ??= swatch(m));
     img.alt = '';
     const name = document.createElement('span');
     name.textContent = m.name;
@@ -261,6 +289,7 @@ function describeEngine() {
 
 /** Switch the tracking engine. RTMW3D is downloaded the first time (then kept by the browser). */
 async function useEngine(name) {
+  if (!engines.mediapipe) { setSeg(els.enginePick, 'mediapipe'); toast('the tracker is still getting ready. a moment'); return; }
   if (state.exporting || state.calibrating) { setSeg(els.enginePick, tracker?.kind ?? 'mediapipe'); toast('finish the export or the fit first'); return; }
   setSeg(els.enginePick, name);
   if (name === 'rtmw3d' && !engines.rtmw3d) {
@@ -411,6 +440,7 @@ function sourceReady(kind) {
   setPressed(els.camera, false);
   setMirror(kind === 'camera'); // a camera is a mirror; a video is as it was filmed
   startLoop();
+  showLoading();
 }
 
 async function startCamera(deviceId) {
@@ -438,6 +468,7 @@ async function startCamera(deviceId) {
 function stopCamera() {
   stopSource();
   state.kind = null;
+  showLoading();
   els.empty.hidden = false;
   els.out.hidden = true;
   els.cameraSelect.hidden = true;
@@ -468,7 +499,8 @@ async function openFile(file) {
     return;
   }
   sourceReady('file');
-  await v.play().catch(() => {});
+  // before the tracker is ready, the video waits at its start rather than playing on unseen
+  if (tracker) await v.play().catch(() => {}); else state.held = true;
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -500,6 +532,7 @@ function showRecording(on) {
 
 async function toggleRecord() {
   if (!state.kind || state.exporting) return;
+  if (!tracker && !state.recorder) { toast('the tracker is still getting ready. a moment'); return; }
   if (state.recorder) {
     const rec = state.recorder;
     state.recorder = null;
@@ -522,6 +555,7 @@ async function toggleRecord() {
 let exportAbort = null;
 async function runExport() {
   if (!state.file || state.kind !== 'file' || state.exporting) return;
+  if (!tracker) { toast('the tracker is still getting ready. a moment'); return; }
   if (state.recorder) await toggleRecord();
   const v = els.video;
   const wasPlaying = !v.paused;
@@ -808,7 +842,6 @@ window.addEventListener('drop', (e) => {
   els.monitor.classList.remove('over');
   const f = e.dataTransfer?.files?.[0];
   if (!f) return;
-  if (!tracker) { toast('the tracker is still loading. drop it again in a moment'); return; }
   if (/\.(glb|vrm)$/i.test(f.name)) importGlb(f);
   else if (f.type.startsWith('image/')) useSky(f);
   else openFile(f);
@@ -832,7 +865,37 @@ window.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- start
 
+/** While the tracker is getting ready: the status line, and a card over the hidden picture if a source is open. */
+let loadingText = 'getting the tracker ready';
+function showLoading() {
+  if (tracker) { els.waiting.hidden = true; return; }
+  els.status.textContent = loadingText;
+  els.waitingText.textContent = loadingText;
+  els.waiting.hidden = !state.kind;
+}
+
 async function init() {
+  // covering one person was the old default: everyone else walked through bare. Four, unless chosen
+  if (!prefs.peopleChosen) prefs.people = 4;
+  // ---- the tracker first: its downloads run while the rest of the page is set up. The ways in are usable at
+  // once; a video or the camera opened before it is ready waits behind a card, nothing of it shown
+  // (?delegate=cpu and ?pose=lite are for testing and for slow machines)
+  const query = new URLSearchParams(location.search);
+  const loading = createLandmarkers({
+    maxPeople: prefs.people,
+    delegate: query.get('delegate') === 'cpu' ? 'CPU' : 'GPU',
+    pose: query.get('pose') === 'lite' ? 'lite' : 'full',
+    onProgress: (f, step) => {
+      loadingText = step === 'setup' ? 'getting the tracker ready · setting it up' : `getting the tracker ready · ${Math.round(f * 100)}%`;
+      showLoading();
+    },
+  });
+  loading.catch(() => {});
+  if (!navigator.mediaDevices?.getUserMedia) { els.camera.disabled = true; els.emptyCamera.disabled = true; }
+  showLoading();
+  // a moment for the downloads to be asked for before the masks are built (that holds the page for a while)
+  await new Promise((r) => setTimeout(r, 30));
+
   Object.assign(stage.settings, {
     underlay: prefs.underlay, margin: prefs.margin, strict: prefs.strict, look: prefs.look, showMask: prefs.showMask,
     character: prefs.character, scene: prefs.scene, build: prefs.build, glow: prefs.glow,
@@ -854,8 +917,6 @@ async function init() {
   els.glow.value = prefs.glow;
   paintRange(els.glow);
   els.glowVal.textContent = Number(prefs.glow).toFixed(2);
-  // covering one person was the old default: everyone else walked through bare. Four, unless chosen
-  if (!prefs.peopleChosen) prefs.people = 4;
   els.people.value = String(prefs.people);
 
   for (const saved of await store.savedMasks()) {
@@ -864,13 +925,7 @@ async function init() {
   selectMask(currentMask().id);
 
   try {
-    // ?delegate=cpu and ?pose=lite are for testing and for slow machines
-    const query = new URLSearchParams(location.search);
-    const lm = await createLandmarkers({
-      maxPeople: prefs.people,
-      delegate: query.get('delegate') === 'cpu' ? 'CPU' : 'GPU',
-      pose: query.get('pose') === 'lite' ? 'lite' : 'full',
-    });
+    const lm = await loading;
     engines.lm = lm;
     tracker = engines.mediapipe = new HeadTracker(lm);
     tracker.kind = 'mediapipe';
@@ -880,12 +935,16 @@ async function init() {
     describeEngine();
   } catch (err) {
     console.error(err);
-    els.status.textContent = 'the tracker did not load. reload the page; if it persists, try chrome or edge';
+    loadingText = 'the tracker did not load. reload the page; if it persists, try chrome or edge';
+    showLoading();
     els.engine.textContent = String(err.message || err).toLowerCase();
     return;
   }
-  for (const b of [...openKeys, els.camera, els.emptyCamera]) b.disabled = false;
-  if (!navigator.mediaDevices?.getUserMedia) { els.camera.disabled = true; els.emptyCamera.disabled = true; }
+  showLoading();
+  applyFit({ quiet: true });
+  drawThumbnails();
+  // a video opened while the tracker was getting ready was held at its start
+  if (state.kind === 'file' && state.held) { state.held = false; els.video.play().catch(() => {}); }
   describe();
   // for the test scripts and for poking at from the console
   window.__maskLayer = {
@@ -893,7 +952,6 @@ async function init() {
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)
-  const query = new URLSearchParams(location.search);
   const want = query.get('engine') ?? prefs.engine;
   if (want === 'rtmw3d') useEngine('rtmw3d');
 }

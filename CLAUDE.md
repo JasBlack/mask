@@ -62,6 +62,7 @@ src/masks/tentacles.js        living tentacles for any mask: 12-point physics pe
 src/masks/lips.js             thin lips rebuilt every frame from the mouth expressions (the shape of the words)
 src/export/exporter.js        frame-by-frame export, live recorder, both constant frame rate
 src/storage.js                localStorage under mask-v1.*, imported .glb files in IndexedDB
+src/files.js                  the big files (wasm runtime, models) downloaded once and kept in Cache Storage
 public/                       icons, og.jpg, site.webmanifest, LICENSES/, .nojekyll (+ mediapipe/, models/: not in git;
                               models/ holds the 235 MB of the rtmw3d engine too)
 design/                       the jas.black card (1920 x 1008), the picture on it, a loop, the card generator entry
@@ -165,6 +166,18 @@ Unverified:
 
 ## Gotchas
 
+- Start-up (0.5.2). The ways in (open video, camera) work at once; a source opened before the tracker is ready waits
+  behind the `#waiting` card, a video held at its start, nothing of it drawn. The tracker starts loading before
+  anything else; its files download one after another in the order they are needed (runtime, face, body,
+  segmenter) and each part is set up as soon as its file is in. The mask pictures and the fit check wait until the
+  tracker is ready (they build the masks, which holds a phone's page for seconds). Measured with a phone-like
+  throttle: buttons usable after 0.5 s instead of 90; tracker ready after about 50 s on a first visit (uncompressed,
+  software graphics) and 22 s on a second, instead of 90 and 85.
+- The runtime and the models are kept in Cache Storage (`files.js`), not left to the browser's cache: Pages says to
+  keep files 10 minutes, every deploy changes every file's tag, and phones drop big files. MediaPipe gets the model
+  bytes (`modelAssetBuffer`) and the runtime as a blob URL. The runtime is kept under the MediaPipe version
+  (`__MEDIAPIPE_VERSION__`, from `vite.config.mjs`): a new release would not run on the old wasm. If a model file
+  ever changes at the same path, rename it or bump the cache name in `files.js`.
 - MediaPipe's face detector is short-range: a face under about a fifth of the frame is not found in the whole
   picture. That is why `_zoomIn` exists. Do not remove it to save time; it only runs for heads that are not locked.
 - The head pose from a zoomed crop was solved for a camera that sees only the crop. `_zoomIn` converts it: depth

@@ -213,8 +213,9 @@ static site to `dist/`. The camera needs `https://` or `localhost`.
 ## Publish it
 
 It is a static site with no server side. Published, it still does all its work in the visitor's browser: the
-page, the tracker and the models are downloaded once (about 45 MB, then cached; the `rtmw3d` engine another 235
-MB, only if it is chosen), and no video goes back.
+page, the tracker and the models are downloaded once (about 31 MB compressed, then kept on the device; the `rtmw3d`
+engine another 235 MB, only if it is chosen), and no video goes back. You can open a video or start the camera
+straight away; the picture stays hidden until the tracker is ready.
 
 Every push to `main` is built and published by `.github/workflows/pages.yml`. The repository needs, once:
 
