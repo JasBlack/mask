@@ -1,4 +1,4 @@
-# Builds Mask Layer and publishes it on GitHub Pages.
+# Builds Mask and publishes it on GitHub Pages.
 # Settings -> Pages -> Source must be "GitHub Actions", and Custom domain "mask.jas.black" with Enforce HTTPS on:
 # browsers only allow the camera on https.
 name: Deploy to GitHub Pages

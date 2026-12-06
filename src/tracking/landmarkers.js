@@ -114,7 +114,7 @@ export async function createLandmarkers({ maxPeople = 1, delegate = 'GPU', runni
     made = await build(delegate);
   } catch (err) {
     if (delegate === 'CPU') throw err;
-    console.warn('[mask-layer] GPU delegate failed, using CPU:', err);
+    console.warn('[mask] GPU delegate failed, using CPU:', err);
     used = 'CPU';
     made = await build('CPU');
   }

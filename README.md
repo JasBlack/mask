@@ -1,4 +1,4 @@
-# Mask Layer
+# Mask
 
 Cover yourself in any video or live feed with a tracked 3D mask or a whole character, so you can publish real
 footage without showing who you are. It runs entirely in the browser: the video never leaves your computer.

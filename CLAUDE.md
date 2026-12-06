@@ -1,7 +1,7 @@
-# Mask Layer (mask.jas.black)
+# Mask (mask.jas.black)
 
 One of the JAS.BLACK tools. Covers faces in a video file or a live camera with a tracked 3D mask, in the browser.
-In-app title MASK LAYER; on cards and jas.black it is Mask. Version in `<body data-version>` (shown only while the
+Called Mask everywhere (renamed from Mask Layer in 0.5.3); the in-app title shows it as MASK. Version in `<body data-version>` (shown only while the
 title is hovered).
 
 Repository `JasBlack/mask`. It began as a folder in `JasBlack/ciurlionis-game` and was moved here with its history;
@@ -16,7 +16,7 @@ it never shared anything with the game.
 - A second tracking engine, chosen under Tracking (`engine` pref, `?engine=rtmw3d`): ONNX Runtime Web
   (`onnxruntime-web/webgpu`, WebGPU, else wasm) running RTMDet-nano (person boxes) and RTMW3D-L fp32 (133
   whole-body points with depth per person). Loaded only when chosen; models kept in Cache Storage
-  (`mask-layer-models-v1`). MediaPipe still loads first and its segmenter serves both engines.
+  (`mask-layer-models-v1`, a name kept from before the rename). MediaPipe still loads first and its segmenter serves both engines.
 - Mediabunny for reading and writing video through WebCodecs (export and record). Not MediaRecorder.
 - Nothing loads from another host at run time. The MediaPipe wasm runtime and the models are copied or
   downloaded into `public/` by `scripts/fetch-assets.mjs` on `npm install`; fonts are in `src/fonts/`. ONNX

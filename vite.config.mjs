@@ -1,4 +1,4 @@
-// Mask Layer: a static build with every path relative, so dist/ can be served from any folder.
+// Mask: a static build with every path relative, so dist/ can be served from any folder.
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 

@@ -150,7 +150,7 @@ export class LiveRecorder {
       this.pending++;
       // the canvas is read when add() is called, so every slot written here holds this picture
       const done = this.source.add(t, 1 / this.fps);
-      this.queue = this.queue.then(() => done).catch((err) => console.warn('[mask-layer] record:', err)).finally(() => { this.pending--; });
+      this.queue = this.queue.then(() => done).catch((err) => console.warn('[mask] record:', err)).finally(() => { this.pending--; });
     }
   }
 

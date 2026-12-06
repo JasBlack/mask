@@ -1,4 +1,4 @@
-// Mask Layer: wires the page together. Source (camera or file) -> tracker -> stage -> screen / recorder.
+// Mask: wires the page together. Source (camera or file) -> tracker -> stage -> screen / recorder.
 // The look and the shared behaviour (title, theme, slider reset, switches, toast) come from the JAS.BLACK family kit.
 import './family.css';
 import './mask.css';
@@ -920,7 +920,7 @@ async function init() {
   els.people.value = String(prefs.people);
 
   for (const saved of await store.savedMasks()) {
-    try { masks.push(await loadGlbMask(saved.buffer, saved.name, saved.id)); } catch (err) { console.warn('[mask-layer] saved mask unreadable:', saved.name, err); }
+    try { masks.push(await loadGlbMask(saved.buffer, saved.name, saved.id)); } catch (err) { console.warn('[mask] saved mask unreadable:', saved.name, err); }
   }
   selectMask(currentMask().id);
 
@@ -947,7 +947,7 @@ async function init() {
   if (state.kind === 'file' && state.held) { state.held = false; els.video.play().catch(() => {}); }
   describe();
   // for the test scripts and for poking at from the console
-  window.__maskLayer = {
+  window.__mask = {
     stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };

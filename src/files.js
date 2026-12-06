@@ -6,6 +6,7 @@
 // A file is kept under the address it was fetched from. Anything that can change at the same address (the wasm
 // runtime, with each MediaPipe release) carries a version in its key: see `versioned`.
 
+// (named before the app was renamed Mask; renaming it would make every visitor download the tracker again)
 const CACHE = 'mask-layer-models-v1';
 
 /**

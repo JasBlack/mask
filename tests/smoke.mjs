@@ -12,16 +12,16 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(`[${m.type()}]`, m.text().slice(0, 300)); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto('http://127.0.0.1:5421/?delegate=cpu');
-await page.waitForFunction(() => window.__maskLayer, null, { timeout: 120000 });
+await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 console.log('engine:', await page.textContent('#engine'));
-await page.evaluate((id) => window.__maskLayer.selectMask(id), mask);
+await page.evaluate((id) => window.__mask.selectMask(id), mask);
 await page.setInputFiles('#file-input', video);
-await page.waitForFunction(() => window.__maskLayer.state.kind === 'file', null, { timeout: 30000 });
+await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
 const n = Number(seconds);
 for (let i = 0; i < n; i++) {
   await page.waitForTimeout(1000);
   const info = await page.evaluate(() => {
-    const { state, tracker } = window.__maskLayer;
+    const { state, tracker } = window.__mask;
     return { t: document.getElementById('video').currentTime.toFixed(2), status: document.getElementById('status-line').textContent, states: state.tracks.map((t) => t.state), stats: tracker.stats };
   });
   console.log(JSON.stringify(info));

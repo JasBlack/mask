@@ -12,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('XNNPACK')) console.log('[error]', m.text().slice(0, 300)); });
 await page.goto('http://127.0.0.1:5421/?delegate=cpu');
-await page.waitForFunction(() => window.__maskLayer, null, { timeout: 120000 });
+await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 await page.screenshot({ path: `${outDir}/0-empty.png` });
 
 const builtIn = await page.$$eval('.tile', (els) => els.length);
@@ -22,7 +22,7 @@ console.log('masks:', await page.$$eval('.tile', (els) => els.map((e) => e.inner
 console.log('coverage:', await page.textContent('#coverage'));
 
 await page.setInputFiles('#file-input', video);
-await page.waitForFunction(() => window.__maskLayer.state.kind === 'file');
+await page.waitForFunction(() => window.__mask.state.kind === 'file');
 await page.waitForTimeout(4000);
 await page.click('#landmarks');
 await page.waitForTimeout(1500);
@@ -35,7 +35,7 @@ const anchors = await page.$$eval('.pin', (els) => els.map((e) => { const r = e.
 console.log('pins at', JSON.stringify(anchors));
 // where the test head's painted eyes and mouth are in this view: project the model's own feature points
 const targets = await page.evaluate(() => {
-  const { stage } = window.__maskLayer;
+  const { stage } = window.__mask;
   const slot = stage.slots.get('calibration');
   const model = slot.mask.object.children[0];
   slot.root.updateMatrixWorld(true);
@@ -60,22 +60,22 @@ for (const a of anchors) {
 }
 await page.screenshot({ path: `${outDir}/3-calibration-dragged.png` });
 await page.click('#fit-apply');
-console.log('fit after:', await page.evaluate(() => JSON.stringify(window.__maskLayer.stage.fit)));
+console.log('fit after:', await page.evaluate(() => JSON.stringify(window.__mask.stage.fit)));
 console.log('coverage:', await page.textContent('#coverage'));
 await page.waitForTimeout(4000);
 await page.locator('#out').screenshot({ path: `${outDir}/4-glb-after-fit.png` });
 // expressions: do the shape keys move?
 console.log('morph:', await page.evaluate(() => {
   const out = [];
-  window.__maskLayer.stage.scene.traverse((o) => { if (o.isMesh && o.morphTargetInfluences) out.push(o.morphTargetInfluences.map((v) => Number(v.toFixed(3)))); });
+  window.__mask.stage.scene.traverse((o) => { if (o.isMesh && o.morphTargetInfluences) out.push(o.morphTargetInfluences.map((v) => Number(v.toFixed(3)))); });
   return JSON.stringify(out);
 }));
 // family rule: right-click any slider puts it back to its default, and no menu opens
 const size = page.locator('input[data-fit=scale]');
 await size.fill('1.8');
-const moved = await page.evaluate(() => window.__maskLayer.stage.fit.scale);
+const moved = await page.evaluate(() => window.__mask.stage.fit.scale);
 const menu = await page.evaluate(() => { const el = document.querySelector('input[data-fit=scale]'); const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(ev); return ev.defaultPrevented; });
-console.log('slider: moved to', moved, '-> right-click ->', await page.evaluate(() => window.__maskLayer.stage.fit.scale), '| menu suppressed:', menu, '| readout:', await page.evaluate(() => document.querySelector('input[data-fit=scale]').closest('.control').querySelector('output').textContent));
+console.log('slider: moved to', moved, '-> right-click ->', await page.evaluate(() => window.__mask.stage.fit.scale), '| menu suppressed:', menu, '| readout:', await page.evaluate(() => document.querySelector('input[data-fit=scale]').closest('.control').querySelector('output').textContent));
 await page.setViewportSize({ width: 400, height: 800 });
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${outDir}/5-phone.png`, fullPage: true });

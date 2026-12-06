@@ -1,6 +1,6 @@
 {
-  "name": "Mask Layer - JAS.BLACK",
-  "short_name": "Mask Layer",
+  "name": "Mask - JAS.BLACK",
+  "short_name": "Mask",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#121314",

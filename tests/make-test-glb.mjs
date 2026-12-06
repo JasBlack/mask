@@ -57,7 +57,7 @@ const targets = [jaw, blinkL, blinkR].map((t) => ({ POSITION: add(t, Float32Arra
 const bin = Buffer.concat(chunks);
 
 const json = {
-  asset: { version: '2.0', generator: 'mask-layer test' },
+  asset: { version: '2.0', generator: 'mask test' },
   scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: 'TestHead' }],
   meshes: [{
     name: 'TestHead',

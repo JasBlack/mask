@@ -19,6 +19,7 @@ export function save(key, value) {
 
 function db() {
   return new Promise((resolve, reject) => {
+    // (named before the app was renamed Mask; renaming it would lose the characters people imported)
     const req = indexedDB.open('mask-layer', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('masks', { keyPath: 'id' });
     req.onsuccess = () => resolve(req.result);

@@ -1,6 +1,6 @@
 {
-  "name": "mask-layer",
-  "version": "0.5.2",
+  "name": "mask",
+  "version": "0.5.3",
   "private": true,
   "type": "module",
   "scripts": {

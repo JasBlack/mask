@@ -15,13 +15,13 @@ fs.mkdirSync(outDir, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await page.goto(`http://127.0.0.1:5421/?delegate=cpu&engine=${process.env.ENGINE ?? 'mediapipe'}`);
-  await page.waitForFunction(() => window.__maskLayer, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
   // ENGINE=rtmw3d runs the other engine: wait for it (on the processor here, about two seconds a frame)
-  if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__maskLayer.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
+  if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__mask.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
   await page.setInputFiles('#file-input', video);
-  await page.waitForFunction(() => window.__maskLayer.state.kind === 'file', null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
   const r = await page.evaluate(async ({ fps, every, maxFrames, character }) => {
-    const { stage, tracker, state } = window.__maskLayer;
+    const { stage, tracker, state } = window.__mask;
     const v = document.getElementById('video'); v.pause(); state.loop++; state.manual = true; tracker.reset(); stage.forget();
     await tracker.setMaxPeople(4);
     tracker.wantBody = character === 'body'; tracker.wantSegments = true; tracker.failClosed = true;
