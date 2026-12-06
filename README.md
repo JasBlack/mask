@@ -228,6 +228,6 @@ turning, and the entry for the card generator.
 
 `CLAUDE.md` has the rest: the stack, where everything is, the tests, what is and is not verified.
 
-MIT licence. Fonts: Archivo and IBM Plex Mono, SIL Open Font License (`public/LICENSES/`). The `rtmw3d` engine's
+MIT licence with the Commons Clause (see `LICENSE`): free to use, including on commercial work, but not to be sold or built into a paid product. Fonts: Archivo and IBM Plex Mono, SIL Open Font License (`public/LICENSES/`). The `rtmw3d` engine's
 models are OpenMMLab's RTMDet and RTMW3D (Apache-2.0), as ONNX exports by bukuroo and RabbitDaisuke on Hugging
 Face; they run on ONNX Runtime Web (MIT).

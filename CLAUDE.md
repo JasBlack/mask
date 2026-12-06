@@ -243,3 +243,5 @@ Unverified:
   only documents if a test needs headers.
 - The exporter sets `frameRate` (constant frame rate out). For a steady source that is frame for frame; for a
   variable one frames are repeated or left out to keep the rate. Every frame that is written is masked either way.
+
+- **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

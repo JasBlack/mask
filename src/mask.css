@@ -103,3 +103,58 @@ footer.keys span{white-space:nowrap}
 
 /* the title's dot, centred on the capitals. Measured in this tool at 8x: the line box sits it 1 px low. */
 .brand::before{translate:0 -1px}
+
+/* ---------- family top bar (Dec 2026): every top key 34 px tall, 10 px type, label centred; icon keys 34 x 34
+   with the same SVG drawings in every tool; the eye last on the right, in the same tile (32 / 24 on phones) ---------- */
+header.topbar .key{height:34px;font-size:10px;align-items:center;justify-content:center}
+header.topbar .key.icon{width:34px;min-width:34px;padding:0}
+header.topbar .key.icon svg{width:14px;height:14px;display:block}
+@media (max-width:600px){header.topbar .key{height:32px}header.topbar .key.icon{width:32px;min-width:32px}}
+
+/* ---------- JAS.BLACK family eye + menu (needs tokens.css or its own fallbacks) ---------- */
+.jb-menu-wrap{position:relative;display:inline-flex;flex:none}
+.jb-eye-btn svg{width:100%;height:100%;overflow:visible;display:block}
+.jb-eye-btn:focus-visible{outline:2px solid #8b6cff;outline-offset:2px;border-radius:9px}
+/* family eye key: the same tile in every tool, 34 px like the other top keys, the eye 25 px inside (32 / 24 on phones) */
+.jb-menu-wrap>.jb-eye-btn.jb-eye-btn{box-sizing:border-box;width:34px;height:34px;min-width:34px;padding:0;margin:0;display:inline-grid;place-items:center;border-radius:9px;border:1px solid var(--keyline,#303135);background:var(--key,#222326);box-shadow:0 2px 0 var(--keyshadow,#070708);color:inherit;cursor:pointer;flex:none;-webkit-tap-highlight-color:transparent}
+.jb-menu-wrap>.jb-eye-btn.jb-eye-btn:hover{border-color:var(--muted,#7a7b80)}
+.jb-menu-wrap>.jb-eye-btn.jb-eye-btn:active,.jb-menu-wrap>.jb-eye-btn.jb-eye-btn[aria-expanded=true]{transform:translateY(1px);background:var(--keyon,#1b1c1e);box-shadow:0 1px 0 var(--keyshadow,#070708),inset 0 1px 3px rgba(0,0,0,.45)}
+.jb-menu-wrap>.jb-eye-btn.jb-eye-btn svg{width:25px;height:25px;flex:none}
+@media (max-width:600px),(hover:none) and (pointer:coarse) and (max-height:500px){.jb-menu-wrap>.jb-eye-btn.jb-eye-btn{width:32px;height:32px;min-width:32px}.jb-menu-wrap>.jb-eye-btn.jb-eye-btn svg{width:24px;height:24px}}
+/* phone variant used in Snap / Pinch: no ledge, a soft drop shadow
+.jb-menu-wrap>.jb-eye-btn.jb-eye-btn{box-shadow:0 3px 8px rgba(0,0,0,.45)} */
+/* the eye: tentacles sway each on its own beat while the ring turns once every 24 s; the haze breathes */
+.jbe-arms{transform-box:view-box;transform-origin:32px 32px;animation:jbe-turn 24s linear infinite}
+.jbe-arm{transform-box:view-box;transform-origin:32px 17px;animation:jbe-sway 4.4s ease-in-out infinite}
+.jbe-arms>g:nth-child(2) .jbe-arm{animation-delay:-.7s}.jbe-arms>g:nth-child(3) .jbe-arm{animation-delay:-1.5s}
+.jbe-arms>g:nth-child(4) .jbe-arm{animation-delay:-2.2s}.jbe-arms>g:nth-child(5) .jbe-arm{animation-delay:-2.9s}.jbe-arms>g:nth-child(6) .jbe-arm{animation-delay:-3.7s}
+.jbe-glow{transform-box:view-box;transform-origin:32px 32px;animation:jbe-glow 4.4s ease-in-out infinite}
+@keyframes jbe-turn{to{transform:rotate(360deg)}}
+@keyframes jbe-sway{0%,100%{rotate:-9deg}50%{rotate:9deg}}
+@keyframes jbe-glow{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:.85;transform:scale(1.12)}}
+@media (prefers-reduced-motion:reduce){.jbe-arms,.jbe-arm,.jbe-glow{animation:none}}
+/* the menu: under the eye, right edges in line */
+.jb-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:1000;width:min(270px,calc(100vw - 32px));background:var(--panel,#18191b);border:1px solid var(--line,#26272a);border-radius:12px;padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.45);text-align:left;font-family:'IBM Plex Mono',ui-monospace,monospace;text-transform:none;letter-spacing:0}
+.jb-menu[hidden]{display:none}
+.jb-menu hr{border:0;border-top:1px solid var(--line,#26272a);margin:4px 6px}
+.jb-mi{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:var(--text,#e4e4e1);text-decoration:none;font-size:11px;line-height:1.35;letter-spacing:.03em}
+a.jb-mi:hover,a.jb-mi:focus-visible{background:var(--key,#222326);outline:none}
+.jb-mi small{display:block;color:var(--muted,#8a8b90);font-size:10px;letter-spacing:.02em}
+.jb-mi-h{padding-bottom:6px}
+.jb-ic{width:14px;height:14px;flex:none}
+.jb-mail{color:#39ff88}.jb-heart{color:#ff5fa2}
+.jb-pop-row{display:flex;gap:6px;margin:0 10px}
+.jb-pop-row input{flex:1;min-width:0;font:16px 'IBM Plex Mono',ui-monospace,monospace;color:var(--text,#e4e4e1);background:var(--well,#141517);border:1px solid var(--keyline,#303135);border-radius:6px;padding:7px 9px;text-align:center}
+.jb-pop-row input::placeholder{font-size:11px;color:var(--muted,#6f7074)}
+.jb-go{font:500 10px 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;background:#39ff88;color:#06140c;border:0;border-bottom:2px solid #1c9a55;border-radius:6px;padding:0 12px;cursor:pointer}
+.jb-go:disabled{opacity:.5;cursor:default}
+.jb-pop-note{margin:6px 10px;font-size:9px;letter-spacing:.06em;color:var(--muted,#6f7074);text-transform:none}
+.jb-pop-note:empty{display:none}
+.jb-pop-note.ok{color:#39ff88}.jb-pop-note.err{color:#ff8a8a}
+.jb-pop-note a{color:#39ff88;text-decoration:underline;text-underline-offset:2px;font-weight:600}
+/* the message after an export */
+.jb-tag{position:fixed;left:16px;bottom:16px;z-index:1000;max-width:min(360px,calc(100vw - 32px));display:flex;gap:10px;align-items:flex-start;background:var(--panel,#18191b);border:1px solid var(--line,#26272a);border-left:3px solid #8b6cff;border-radius:10px;padding:12px 12px 12px 14px;box-shadow:0 14px 40px rgba(0,0,0,.45);font:12px/1.5 'IBM Plex Mono',ui-monospace,monospace;color:var(--text,#e4e4e1);transition:opacity .3s,transform .3s}
+.jb-tag[hidden]{display:none}
+.jb-tag.out{opacity:0;transform:translateY(8px)}
+.jb-tag b{font-weight:800}
+.jb-tag button{background:none;border:0;color:var(--muted,#8a8b90);font:14px/1 'IBM Plex Mono',monospace;cursor:pointer;padding:0 0 0 4px}
