@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>if(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)){var vm=document.querySelector("meta[name=viewport]");if(vm&&!/maximum-scale/.test(vm.content))vm.content+=",maximum-scale=1"}</script>
 <title>Mask Layer - JAS.BLACK</title>
 <meta name="description" content="Cover yourself in any video or live feed with a tracked 3D mask or a whole character.">
 <meta name="theme-color" content="#121314">
@@ -50,8 +51,44 @@
   </div>
   <div class="hr">
     <button type="button" class="key" id="guide-key" aria-expanded="false">guide</button>
-    <button type="button" class="key icon" data-action="fullscreen" title="Full screen (F)" aria-label="Full screen">⛶</button>
-    <button type="button" class="key icon" data-action="theme" title="Light / dark" aria-label="Switch light or dark">◐</button>
+    <button type="button" class="key icon" data-action="fullscreen" title="Full screen (F)" aria-label="Full screen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9"/></svg></button>
+    <button type="button" class="key icon" data-action="theme" title="Light / dark" aria-label="Switch light or dark"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 .8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button>
+    <span class="jb-menu-wrap" data-noreset>
+      <button type="button" class="jb-eye-btn" id="jbEyeBtn" aria-haspopup="true" aria-expanded="false" aria-controls="jbMenu" title="jas.black: updates, support">
+        <svg viewBox="4 4 56 56" aria-hidden="true">
+          <defs>
+            <linearGradient id="jbeAr" x1="0" y1="64" x2="64" y2="0" gradientUnits="userSpaceOnUse"><stop offset=".14" stop-color="#9a37ff"/><stop offset=".42" stop-color="#c855f5"/><stop offset=".74" stop-color="#3dfea0"/><stop offset=".95" stop-color="#74ffbb"/></linearGradient>
+            <linearGradient id="jbeIr" x1="0" y1="64" x2="64" y2="0" gradientUnits="userSpaceOnUse"><stop offset=".15" stop-color="#922cff"/><stop offset=".45" stop-color="#c855f5"/><stop offset=".85" stop-color="#3dfea0"/></linearGradient>
+            <radialGradient id="jbeHz" cx="32" cy="32" r="30" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a142ff" stop-opacity=".75"/><stop offset=".55" stop-color="#6a2cff" stop-opacity=".2"/><stop offset="1" stop-color="#6a2cff" stop-opacity="0"/></radialGradient>
+            <clipPath id="jbeAl"><path d="M20 32 Q32 20 44 32 Q32 44 20 32Z"/></clipPath>
+          </defs>
+          <circle class="jbe-glow" cx="32" cy="32" r="30" fill="url(#jbeHz)"/>
+          <g class="jbe-arms">
+            <g transform="rotate(30 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+            <g transform="rotate(90 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+            <g transform="rotate(150 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+            <g transform="rotate(210 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+            <g transform="rotate(270 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+            <g transform="rotate(330 32 32)"><path class="jbe-arm" d="M32 17 C30 11.5 32.5 7 36.5 7.5 C39.5 8 39.5 11.5 37 12" stroke="url(#jbeAr)" stroke-width="3.4" stroke-linecap="round" fill="none"/></g>
+          </g>
+          <circle cx="32" cy="32" r="14.5" fill="none" stroke="#e4dcff" stroke-opacity=".4"/>
+          <path d="M20 32 Q32 20 44 32 Q32 44 20 32Z" fill="#f1edff"/>
+          <g clip-path="url(#jbeAl)"><circle cx="32" cy="32" r="5.8" fill="url(#jbeIr)"/><circle cx="32" cy="32" r="2.6" fill="#050506"/><circle cx="34.3" cy="29.8" r="1.1" fill="#fff"/></g>
+          <path d="M20 32 Q32 20 44 32 Q32 44 20 32Z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div class="jb-menu" id="jbMenu" role="menu" hidden>
+        <div class="jb-mi jb-mi-h"><svg class="jb-ic jb-mail" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z M3 6l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Stay in the loop<small>I&rsquo;ll write occasionally, when there&rsquo;s something new</small></span></div>
+        <form class="jb-pop-row" id="jbUpdForm" novalidate>
+          <input type="email" id="jbUpdMail" name="email" placeholder="your email" autocomplete="email" maxlength="254" required aria-label="Your email">
+          <button type="submit" class="jb-go" id="jbUpdGo">join</button>
+        </form>
+        <p class="jb-pop-note" id="jbUpdNote"></p>
+        <hr>
+        <a class="jb-mi" role="menuitem" href="https://ko-fi.com/jasblack" target="_blank" rel="noopener"><svg class="jb-ic jb-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="currentColor"/></svg><span>Tip on Ko-fi<small>your support helps me build the next one</small></span></a>
+        <a class="jb-mi" role="menuitem" href="https://jas.black/" target="_blank" rel="noopener"><svg class="jb-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>jas.black<small>see what else I make</small></span></a>
+      </div>
+    </span>
   </div>
 </header>
 
@@ -254,5 +291,85 @@
 
 <video id="video" playsinline muted hidden></video>
 <script type="module" src="./src/main.js"></script>
+<script>
+// JAS.BLACK family eye menu: open/close, the Updates sign-up (jas.black/subscribe.php, then Kit from the
+// browser), Ko-fi and jas.black links, and jbAfterExport(). Load after the markup.
+// If the app has its own keyboard shortcuts, make its keydown handler ignore events from .jb-menu-wrap:
+//   if (e.target.closest && e.target.closest('.jb-menu-wrap')) return;
+(() => {
+  const SLUG = 'mask';
+  const OPENED = Date.now();          // the sign-up's 3-second spam trap counts from page load
+  const btn = document.getElementById('jbEyeBtn'), pop = document.getElementById('jbMenu');
+  const form = document.getElementById('jbUpdForm'), mail = document.getElementById('jbUpdMail');
+  const go = document.getElementById('jbUpdGo'), note = document.getElementById('jbUpdNote');
+  const NOTE = note.textContent;
+  const open = (on) => {
+    pop.hidden = !on; btn.setAttribute('aria-expanded', on);
+    if (on) { note.textContent = NOTE; note.className = 'jb-pop-note'; }
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); open(pop.hidden); });
+  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) open(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); open(false); btn.focus(); } }, true);
+  // links close the menu
+  pop.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => open(false)));
+  // keep typing in the box (and Space/Enter on the eye key) from reaching the tool's keyboard shortcuts
+  const wrap = btn.closest('.jb-menu-wrap');
+  wrap.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+  wrap.addEventListener('keyup', (e) => e.stopPropagation());
+  // Kit: once jas.black has the sign-up, the browser sends it to Kit's form the way Kit's own hosted
+  // form does, which sends the double opt-in email (Kit's API adds people without it).
+  async function jbKit(email, source) {
+    const kf = new FormData();
+    kf.append('email_address', email); kf.append('fields[source]', source); kf.append('tags[]', '26946511');
+    try { const kr = await fetch('https://app.kit.com/forms/10283940/subscriptions', { method: 'POST', body: kf, headers: { Accept: 'application/json' } }); return await kr.json(); } catch { return { blocked: true }; }
+  }
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!mail.checkValidity() || !mail.value.trim()) { note.textContent = 'Please check your email address.'; note.className = 'jb-pop-note err'; return; }
+    const fd = new FormData();
+    fd.append('email', mail.value.trim()); fd.append('into[]', 'tools'); fd.append('from', SLUG);
+    fd.append('t', String(OPENED)); fd.append('website', '');
+    go.disabled = true;
+    try {
+      const r = await fetch('https://jas.black/subscribe.php', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) {
+        const k = j.kit ? await jbKit(String(fd.get('email')), SLUG) : null;
+        if (k && k.blocked) {
+          const a = document.createElement('a'); a.href = 'https://jas-black.kit.com/list'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'confirm here';
+          note.textContent = 'Nearly there: your browser blocked the list service, so please '; note.append(a, '.'); note.className = 'jb-pop-note ok'; mail.value = ''; go.disabled = false; return;
+        }
+        if (k && k.status === 'quarantined' && /^https:\/\/app\.kit\.com\//.test(k.url || '')) {
+          const a = document.createElement('a'); a.href = k.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'confirm you’re human';
+          note.textContent = 'Nearly there: '; note.append(a, ' and you’re in.'); note.className = 'jb-pop-note ok'; mail.value = ''; go.disabled = false; return;
+        }
+        note.textContent = 'You’re in. Thanks!'; note.className = 'jb-pop-note ok'; mail.value = '';
+        setTimeout(() => open(false), 2200);
+      } else { note.textContent = j.error || 'That didn’t work. Please try again in a moment.'; note.className = 'jb-pop-note err'; }
+    } catch { note.textContent = 'That didn’t work. Try again, or join at jas.black.'; note.className = 'jb-pop-note err'; }
+    go.disabled = false;
+  });
+
+  // The message after an export (creative tools only: things people make and post). Delete this block in utility tools.
+  // Call window.jbAfterExport() once each time a recording or still has been saved.
+  // Shown on the 2nd export and then every 5th (2, 7, 12, ...), for 9 s, closable.
+  let tagT = 0;
+  window.jbAfterExport = () => {
+    let n = 0;
+    try { n = (+localStorage.getItem('jb-exports') || 0) + 1; localStorage.setItem('jb-exports', n); } catch { n = 2; }
+    if (n < 2 || (n - 2) % 5) return;
+    let el = document.getElementById('jbTag');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'jbTag'; el.className = 'jb-tag'; el.setAttribute('role', 'status');
+      el.innerHTML = '<span>If you post it, tag <b>@jas___black</b>. I love seeing what people make, and I repost my favourites.</span><button type="button" aria-label="Close">×</button>';
+      el.querySelector('button').onclick = () => { el.classList.add('out'); setTimeout(() => { el.hidden = true; }, 300); };
+      document.body.appendChild(el);
+    }
+    el.hidden = false; el.classList.remove('out');
+    clearTimeout(tagT); tagT = setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.hidden = true; }, 300); }, 9000);
+  };
+})();
+
+</script>
 </body>
 </html>
