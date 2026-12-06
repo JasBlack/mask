@@ -158,3 +158,6 @@ a.jb-mi:hover,a.jb-mi:focus-visible{background:var(--key,#222326);outline:none}
 .jb-tag.out{opacity:0;transform:translateY(8px)}
 .jb-tag b{font-weight:800}
 .jb-tag button{background:none;border:0;color:var(--muted,#8a8b90);font:14px/1 'IBM Plex Mono',monospace;cursor:pointer;padding:0 0 0 4px}
+
+/* one title size on phones (as in Paint): 13px, .2em */
+@media (max-width:600px){.brand{font-size:13px;letter-spacing:.2em}}
