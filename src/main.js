@@ -37,7 +37,7 @@ const els = {
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
   skyRow: $('sky-row'), skyOpen: $('sky-open'), skyClear: $('sky-clear'), skyInput: $('sky-input'),
   build: $('build'), buildVal: $('build-val'), bodyHint: $('body-hint'),
-  maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'),
+  maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'), maskFace: $('mask-face'), maskFaceSeg: $('mask-face-seg'),
   waiting: $('waiting'), waitingText: $('waiting-text'),
 };
 const exportKeys = all('[data-do=export]');
@@ -56,7 +56,7 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d',
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off',
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, satyr, helm, bag];
@@ -187,13 +187,27 @@ function selectMask(id) {
   renderMaskList();
   els.maskHint.textContent = m.kind === 'glb' ? `${m.note.toLowerCase()}. size and place it under fit, on the right`
     : m.kind === 'rig' ? `${m.note.toLowerCase()}. it moves with your whole body`
-      : m.flat ? 'drawn over the whole head, in profile too, and drawn again every moment. size and place it under fit'
+      : m.flat ? flatHint()
         : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
   els.maskColour.hidden = !m.colorable;
-  // fitting by points lines up a 3D mask's eyes and mouth: a scribble has none
+  els.maskFace.hidden = !m.faces;
+  // fitting by points lines up a 3D mask's eyes and mouth with the wearer's: a mask drawn flat is placed on them already
   els.fitPoints.disabled = !!m.flat;
+  // a mask drawn flat hides the face by itself, so it has its own choice of cover (none, unless one is asked for)
+  stage.settings.underlay = prefs[underlayKey()];
+  setSeg(els.underlay, stage.settings.underlay);
   syncBody();
   applyFit({ quiet: true });
+}
+
+/** Which saved choice of cover applies: masks drawn flat have their own. */
+const underlayKey = () => (currentMask().flat ? 'underlayFlat' : 'underlay');
+/** What a mask drawn flat does with the eyes and the mouth, in words. */
+function flatHint() {
+  const face = stage.settings.maskFace;
+  return `${face === 'cut' ? 'your own eyes and mouth show through the holes, which close when your face cannot be read'
+    : face === 'drawn' ? 'the eyes blink and look where yours do, and the mouth opens with your words'
+      : 'the whole face is scribbled out'}. size and place it under fit`;
 }
 
 /** Whether the tracker follows whole bodies, and what the controls that depend on it say. */
@@ -214,7 +228,8 @@ function syncBody() {
     : 'the character over the person, in the real picture';
   els.coverHint.textContent = staged ? 'on a stage nothing of the real picture is shown, so there is nothing to cover'
     : whole ? 'the whole person is hidden under the figure too, so a gap never shows them. erase needs a camera that stays put'
-      : 'the face is hidden under the mask too, so a gap never shows skin';
+      : currentMask().flat ? 'the scribble hides the face by itself. a cover hides the rest of the head under it as well'
+        : 'the face is hidden under the mask too, so a gap never shows skin';
   els.bodyHint.textContent = rig ? 'a rigged character is sized by your trunk; build makes it bigger or smaller'
     : 'how thick the figure is. it is strung between your own joints, so it always has your height and reach';
   redraw();
@@ -750,7 +765,7 @@ function showGuide(on) {
 els.guideKey.addEventListener('click', () => showGuide(els.guide.hidden));
 els.guideClose.addEventListener('click', () => showGuide(false));
 
-bindSeg(els.underlay, (v) => { stage.settings.underlay = v; savePref('underlay', v); syncBody(); });
+bindSeg(els.underlay, (v) => { stage.settings.underlay = v; savePref(underlayKey(), v); syncBody(); });
 bindSeg(els.character, setCharacter);
 bindSeg(els.scene, setScene);
 bindSeg(els.stageLook, (v) => { stage.scenery.set(v); savePref('stageLook', v); redraw(); });
@@ -815,6 +830,17 @@ for (const b of els.maskColour.querySelectorAll('button.swatch')) {
   b.addEventListener('click', () => setMaskColor(b.dataset.color));
 }
 els.maskColourPick.addEventListener('input', () => setMaskColor(els.maskColourPick.value));
+/** The eyes and the mouth of a mask drawn flat: cut out, drawn, or none. */
+function setMaskFace(face, { save = true } = {}) {
+  stage.settings.maskFace = face;
+  setSeg(els.maskFaceSeg, face);
+  if (save) savePref('maskFace', face);
+  for (const m of masks) if (m.faces) m.thumb = null;
+  renderMaskList();
+  if (currentMask().flat) els.maskHint.textContent = flatHint();
+  redraw();
+}
+bindSeg(els.maskFaceSeg, (v) => setMaskFace(v));
 
 els.glow.addEventListener('input', () => {
   stage.settings.glow = Number(els.glow.value);
@@ -943,6 +969,7 @@ async function init() {
   els.marginVal.textContent = Number(prefs.margin).toFixed(2);
   els.look.value = prefs.look;
   setMaskColor(prefs.maskColor, { save: false });
+  setMaskFace(['cut', 'drawn', 'none'].includes(prefs.maskFace) ? prefs.maskFace : 'cut', { save: false });
   els.glow.value = prefs.glow;
   paintRange(els.glow);
   els.glowVal.textContent = Number(prefs.glow).toFixed(2);
@@ -977,7 +1004,7 @@ async function init() {
   describe();
   // for the test scripts and for poking at from the console
   window.__mask = {
-    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, startCalibration, endCalibration, pinAt,
+    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)

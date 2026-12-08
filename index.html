@@ -123,6 +123,14 @@
           <label class="swatch any" title="Any colour" aria-pressed="false"><input type="color" id="mask-colour-pick" value="#ff4d6d" aria-label="Any colour"></label>
         </div>
       </div>
+      <div class="control mask-colour" id="mask-face" hidden>
+        <span class="control-top"><span>eyes and mouth</span></span>
+        <div class="seg" role="group" aria-label="The eyes and the mouth of the mask" id="mask-face-seg">
+          <button type="button" aria-pressed="true" data-value="cut" title="Holes: your own eyes and mouth show through">cut out</button>
+          <button type="button" aria-pressed="false" data-value="drawn" title="Cartoon eyes and a mouth that move with yours">drawn</button>
+          <button type="button" aria-pressed="false" data-value="none" title="The whole face scribbled out">none</button>
+        </div>
+      </div>
       <div class="seg" role="group" aria-label="How much of the person the character covers" id="character" style="margin-top:9px">
         <button type="button" aria-pressed="true" data-value="head" title="A mask on the head (B)">head</button>
         <button type="button" aria-pressed="false" data-value="body" title="A whole figure, head to foot (B)">whole body</button>

@@ -18,8 +18,9 @@ On the left:
   between your own joints so it has your height and reach). Drop a `.glb` on the page to add your own: a head
   model becomes a mask; a rigged character (Mixamo, VRM, Ready Player Me, and most humanoid skeletons) moves with
   your whole body (Meshy's auto-rigged "biped" files included). Your own characters are remembered in this
-  browser. `show character` off leaves only the cover. The `scribble` takes a colour: pick one of the swatches
-  under the characters, or `+` for any colour.
+  browser. `show character` off leaves only the cover. The `scribble` takes a colour (the swatches under
+  the characters, or `+` for any colour) and has a choice for the `eyes and mouth`: `cut out` (holes, so your own
+  eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`.
 - **Scene.** `camera` keeps the real picture, with the character over you. `stage` puts the character in a
   simulated place (`void`, `studio`, `dusk`), and nothing of the real picture is shown. Drop a 360 picture (2:1)
   on the page to stand in that instead.
@@ -27,7 +28,8 @@ On the left:
   covers all of a head: hair, beard, a bald scalp, ears, the back of the head in profile. In whole-body mode it
   covers the whole person. `erase` paints in the place as it looks with nobody there, learned as the video runs,
   so it needs a camera that stays put. `hide picture if a head is lost` hides everything whenever a head that was
-  just there cannot be found.
+  just there cannot be found. The scribble hides the face by itself and keeps its own choice of cover, `none`
+  unless you pick one: your hair and neck stay in the picture.
 - **Save.** `export video` writes the file again with the character on every frame and carries the sound over
   (turn `keep sound` off if your voice matters). `record` saves the picture as you see it, without sound. Both
   write MP4 (H.264) at a constant frame rate.
@@ -169,11 +171,15 @@ to look for how a mask is driven by expression.
   of thick charcoal tentacles for hair, horns arching out of it, a long dark curly beard with bright stripes. Every
   tentacle swings and lags when you move your head, writhes on its own, and has light running down it, faster and
   brighter while you talk. The beard hangs from the jaw, so it moves when you speak.
-- **Scribble** (`scribble.js`): the head scribbled out in marker, in a colour you choose. Not 3D: it is drawn
-  flat over the picture, inside the outline of the whole head as it turns (so a profile is covered too), and drawn
-  again twelve times a second with new strokes, like hand-drawn animation. A fat zigzag of ink fills the outline
-  with every pass overlapping the last, so nothing shows between strokes; a darker hatch and looping strokes in
-  two shades of the colour go over it.
+- **Scribble** (`scribble.js`): the face scribbled out with a marker, in a colour you choose. Not 3D: it is drawn
+  flat over the picture, over the outline of the face as the head turns (a profile is covered too). A ground of
+  dark ink is the one solid shape, and it is what guarantees nothing of the face shows; everything seen on it is
+  strokes, a hand's zigzag with turns that poke out past the edge, and loops going round and round. It is one
+  drawing per head, nudged eight times a second like hand-drawn animation. The eyes and the mouth are `cut out`
+  (holes with a drawn rim, placed on your own eyes and mouth from the face points of that very frame; they close
+  whenever your face cannot be read, so nothing is ever shown by guesswork), `drawn` (eyes that blink and look
+  where yours do, brows, a mouth that opens and smiles with yours) or left out. **Cut out shows your real eyes and
+  mouth**: people who know you may recognise you by them. Drawn and none show nothing of the face.
 - **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.
 - **Paper Bag** (`bag.js`): a drawn face that blinks and talks.

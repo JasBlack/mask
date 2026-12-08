@@ -9,6 +9,8 @@
 //
 // stride > 1 skips source frames, as a slow computer would: harder tracking, same promise.
 // EVERY=10 in the environment also saves a picture of every tenth frame, whatever its state.
+// FACE=cut|drawn|none sets the Scribble's eyes and mouth (cut shows the wearer's own, so it is expected to fail), and
+// COVER=off runs with no cover under the mask, to check a mask that is meant to hide the face by itself.
 // Needs "npm run build" and "npm run preview" (port 5421).
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -24,10 +26,11 @@ await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 // ENGINE=rtmw3d runs the other engine: wait for it (on the processor here, about two seconds a frame)
 if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__mask.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
 await page.evaluate((id) => window.__mask.selectMask(id), mask);
+if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
 
-const result = await page.evaluate(async ({ fps, stride, pose, people, strict, maxFrames, every }) => {
+const result = await page.evaluate(async ({ fps, stride, pose, people, strict, maxFrames, every, cover }) => {
   const { stage, tracker, state, createLandmarkers, FACE_OVAL } = window.__mask;
   const v = document.getElementById('video');
   v.pause();
@@ -37,7 +40,7 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
   tracker.poseMode = pose;
   await tracker.setMaxPeople(people);
   // strict off measures the masks and patches on their own; strict on is the app as it ships
-  Object.assign(stage.settings, { underlay: 'solid', underlayColor: '#ff00ff', strict, mirror: false, look: 'none' });
+  Object.assign(stage.settings, { underlay: cover, underlayColor: '#ff00ff', strict, mirror: false, look: 'none' });
   tracker.failClosed = strict;
   const truth = await createLandmarkers({ maxPeople: 4, delegate: 'CPU', runningMode: 'IMAGE' });
   const seek = (t) => new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
@@ -84,7 +87,7 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
     }
   }
   return { frames, shots, w, h, total };
-}, { fps: Number(fps), stride: Number(stride), pose, people: Number(people), strict: strict === 'on', maxFrames: Number(maxFrames), every: Number(process.env.EVERY || 0) });
+}, { fps: Number(fps), stride: Number(stride), pose, people: Number(people), strict: strict === 'on', maxFrames: Number(maxFrames), every: Number(process.env.EVERY || 0), cover: process.env.COVER === 'off' ? 'off' : 'solid' });
 
 for (const s of result.shots) {
   await writeFile(`${outDir}/f${String(s.i).padStart(4, '0')}-${s.states}${s.shown > 0.002 ? '-SHOWN' : ''}.jpg`, Buffer.from(s.url.split(',')[1], 'base64'));

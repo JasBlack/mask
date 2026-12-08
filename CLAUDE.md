@@ -60,7 +60,8 @@ src/masks/                    living.js, satyr.js, helm.js, bag.js (made in code
 src/masks/tentacles.js        living tentacles for any mask: 12-point physics per tentacle, tubes and suckers built
                               by a shader from a float texture, travelling light
 src/masks/lips.js             thin lips rebuilt every frame from the mouth expressions (the shape of the words)
-src/masks/scribble.js         the Scribble: a flat mask, the head's outline scribbled out in marker, any colour
+src/masks/scribble.js         the Scribble: a flat mask, the face scribbled out in marker strokes, any colour; the
+                              wearer's eyes and mouth found in the picture (`faceFeatures`), cut out or drawn
 src/export/exporter.js        frame-by-frame export, live recorder, both constant frame rate
 src/storage.js                localStorage under mask-v1.*, imported .glb files in IndexedDB
 src/files.js                  the big files (wasm runtime, models) downloaded once and kept in Cache Storage
@@ -118,6 +119,9 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
 - `tests/people.mjs <video> <out> [fps] [every] [max] [head|body]`: on a clip with one person, counts the people
   followed per frame (must be 1) and the frames hidden (must be 0). Run it on a close-up (the comment at its top
   says how to make one): the duplicate-person bug only showed with a person close to the camera.
+- For the Scribble: `FACE=cut|drawn|none` before `leak.mjs` or `export.mjs` sets its eyes and mouth (`COLOR=#rrggbb`
+  its colour, export only), and `COVER=off` before `leak.mjs` runs with no cover under the mask, which is how the
+  Scribble is used. `FACE=cut` shows the real eyes and mouth, so the leak test reports them.
 - `ENGINE=rtmw3d` before `leak.mjs`, `people.mjs`, `export.mjs` or `camera.mjs` runs them on the other engine. Headless here there is no
   WebGPU adapter, so it runs on wasm, about 2 s a frame: keep the frame count small.
 
@@ -139,9 +143,12 @@ Works (checked in headless Chromium, software rendering, on public sample footag
 - Living Satyr (0.5.1, the owner's picture, approved from mockups): tentacles swing, writhe and glow, lips follow
   the words (checked on a talking clip side by side); no face pixels shown across 144 frames of head turns with it
   on (leak test), export frames in = frames out with the glow.
-- Scribble (0.6.0): covers the head through turns into profile, in every colour tried (red, black, yellow, blue);
-  no face pixels shown across 96 frames of head turns, with the cover and with the cover off (leak test). The
-  colour row: shown only for it, choice remembered, `+` for any colour; fit by points off for it.
+- Scribble (0.6.0, second design: the owner called the first, a flat blob with thin lines on it, bad): marker
+  strokes over a dark ground, eyes and mouth cut out, drawn or none. With drawn and with none and no cover under
+  it, no face pixels shown: 96 frames of head turns, 80 frames of the profile clip, 60 frames of a talking reel
+  (leak test, `COVER=off`). Cut out shows the real eyes and mouth by design, mirrored too, and through a cover.
+  Export frames in = frames out with sound. The colour row and the `eyes and mouth` keys show only for it and are
+  remembered; it has its own choice of cover (`underlayFlat`, none by default); fit by points is off for it.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -248,11 +255,24 @@ Unverified:
 - The exporter sets `frameRate` (constant frame rate out). For a steady source that is frame for frame; for a
   variable one frames are repeated or left out to keep the rate. Every frame that is written is masked either way.
 - Flat masks (`def.flat`, the Scribble) are not 3D. `Stage._flat` draws them on the 2D picture after the 3D render
-  and the glow: the outline is the cover's head shapes (`HEAD_SHAPES` x `SPHERE`, 8% larger) taken through the
-  head's `slot.fit.matrixWorld` and the camera, then its convex hull, handed to `def.draw(ctx, outline, {time,
-  color, seed})`. So the fit sliders size and place it, and fit by points is switched off for it (there are no
-  eyes to pin). `def.colorable` shows the colour row; `def.thumbnail(color, size)` draws its tile, redrawn when the
-  colour changes. The Scribble's ink rows overlap by construction (step 0.55 of the stroke width): keep it so, or
-  the face shows between strokes.
+  and the glow: the outline is the mask's own shapes (`def.shapes`, the face as an ellipsoid; 15% larger while the
+  head is followed from the body) taken through the head's `slot.fit.matrixWorld` and the camera, then its convex
+  hull, handed to `def.draw(ctx, outline, {...})`. So the fit sliders size and place it, and fit by points is off.
+  `def.colorable` shows the colour row, `def.faces` the `eyes and mouth` keys; `def.thumbnail(color, size, face)`
+  draws its tile, redrawn when either changes.
+- The Scribble's first design was one fat zigzag fill with thin lines over it, redrawn from scratch twelve times a
+  second: a flat blob that flickered. What makes it a scribble now: the solid shape is the dark ground (it alone
+  guarantees cover, so keep it filling the whole outline), and everything seen on top is strokes of visible width
+  with ragged ends; the drawing is made once per head (`drawingOf`, in the space of a unit disc, mapped into the
+  outline by how far it reaches in each direction) and only nudged per moment. `STYLE` lists the passes.
+- Colours in `scribble.js` are parsed from the hex by hand: `THREE.Color` hands back linear light, and mixing and
+  writing that as if it were what is seen made every colour darker and harsher.
+- The Scribble's holes (`face: 'cut'`) show the real eyes and mouth: the real frame is drawn again through them,
+  over whatever cover there is. They are placed from this frame's own face points (`faceFeatures` with `exact`,
+  through the head as tracked, not the fit) and are only open while those exist (`slot.holes` eases them); from a
+  pose alone (profile, body, hold) nothing is cut. On a stage, or with the whole picture hidden, the face is drawn
+  instead. The drawn face is placed from the pose through the fit, so it moves with the mask and is steadier.
+- A mask drawn flat keeps its own cover setting (`prefs.underlayFlat`, shown in the same keys): pixels around a
+  scribbled face look bad, and the scribble hides the face by itself. `selectMask` swaps the setting in.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

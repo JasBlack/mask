@@ -28,6 +28,7 @@ const _q = new THREE.Quaternion();
 const _qPrev = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
 
 export class Stage {
   /** @param {HTMLCanvasElement} out the canvas the finished picture is drawn on */
@@ -79,6 +80,7 @@ export class Stage {
       showMask: true,
       glow: 1, // how bright what shines is, and how far its light spills (0: none)
       maskColor: '#ff4d6d', // for masks whose colour can be chosen (the Scribble)
+      maskFace: 'cut', // the eyes and the mouth of a mask drawn flat: 'cut' (holes, the wearer's own show), 'drawn', 'none'
     };
     this.fit = { ...IDENTITY_FIT };
     this.maskDef = null;
@@ -103,7 +105,7 @@ export class Stage {
    * @returns {string} a PNG data URL with a clear background
    */
   thumbnail(def, size = 176) {
-    if (def.thumbnail) return def.thumbnail(this.settings.maskColor, size); // a mask drawn flat draws its own
+    if (def.thumbnail) return def.thumbnail(this.settings.maskColor, size, this.settings.maskFace); // a mask drawn flat draws its own
     const made = def.create();
     made.update?.({ dt: 0, time: 0, blend: {}, state: FACE, angVel: _v.set(0, 0, 0) });
     const holder = new THREE.Group();
@@ -312,7 +314,7 @@ export class Stage {
       // a simulated place: the camera's picture is not drawn at all
       octx.drawImage(this.gl, 0, 0, w, h);
       this._shine(camera);
-      this._flat(camera);
+      this._flat(camera, tracks, dt, null);
       octx.restore();
       this.report.hidden = false;
       return;
@@ -335,7 +337,8 @@ export class Stage {
     }
     octx.drawImage(this.gl, 0, 0, w, h);
     this._shine(camera);
-    this._flat(camera);
+    // (with the whole picture hidden there is nothing to show through a hole)
+    this._flat(camera, tracks, dt, blind ? null : { picture: this.frame, filter: look });
 
     if (settings.showLandmarks) {
       octx.fillStyle = this.palette.accent;
@@ -372,26 +375,57 @@ export class Stage {
   }
 
   /**
-   * A mask drawn flat over the picture (the Scribble): over the outline of the whole head, skull and jaw, as the
-   * head is turned and where the fit puts it, seen through the camera the picture was drawn with.
+   * A mask drawn flat over the picture (the Scribble): over the outline of the mask's own shapes (the face) as the
+   * head is turned and where the fit puts it, seen through the camera the picture was drawn with. The mask is told
+   * where the wearer's eyes and mouth are, and is handed the real picture for the holes it may cut for them.
+   * @param {{ picture: CanvasImageSource, filter: string } | null} real null where the real picture is not shown
    */
-  _flat(camera) {
+  _flat(camera, tracks, dt, real) {
     const def = this.maskDef;
     if (!def?.flat || !this.settings.showMask) return;
-    const { w, h } = this;
+    const { w, h, settings } = this;
+    const px = (v) => [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+    /** Head space into the picture through `m`, and how squarely a direction in head space faces the camera. */
+    const viewOf = (m) => ({
+      project: (x, y, z) => {
+        _v.set(x, y, z).applyMatrix4(m).project(camera);
+        return _v.z < -1 || _v.z > 1 ? null : px(_v);
+      },
+      facing: (n) => {
+        _v.set(n[0], n[1], n[2]).transformDirection(m);
+        _w.setFromMatrixPosition(m).sub(camera.position).negate().normalize();
+        return _v.dot(_w);
+      },
+    });
+    // holes show the real eyes: only over the real picture; on a stage the face is drawn instead
+    const face = settings.maskFace === 'cut' && !real ? 'drawn' : settings.maskFace;
+    const byId = new Map(tracks.map((t) => [t.id, t]));
     for (const [id, slot] of this.slots) {
       if (id === 'calibration' || !slot.group.visible) continue;
       const m = slot.fit.matrixWorld;
+      const track = byId.get(id);
+      // followed from the body (a profile, a head turned away) the head is placed less exactly: a larger outline
+      const loose = track && track.state !== FACE ? 1.15 : 1;
+      slot.loose = dt > 0 ? (slot.loose ?? loose) + (loose - (slot.loose ?? loose)) * (1 - Math.exp(-dt / 0.12)) : slot.loose ?? loose;
       const pts = [];
-      for (const { c, r } of HEAD_SHAPES) {
+      for (const { c, r } of def.shapes ?? HEAD_SHAPES) {
         for (const [x0, y0, z0] of SPHERE) {
-          // a little beyond the head on every side
-          _v.set(c[0] + x0 * r[0] * 1.08, c[1] + y0 * r[1] * 1.08, c[2] + z0 * r[2] * 1.08).applyMatrix4(m).project(camera);
+          _v.set(c[0] + x0 * r[0] * slot.loose, c[1] + y0 * r[1] * slot.loose, c[2] + z0 * r[2] * slot.loose).applyMatrix4(m).project(camera);
           if (_v.z < -1 || _v.z > 1) continue;
-          pts.push([((_v.x + 1) / 2) * w, ((1 - _v.y) / 2) * h]);
+          pts.push(px(_v));
         }
       }
-      if (pts.length >= 3) def.draw(this.octx, hull(pts), { time: this.time, color: this.settings.maskColor, seed: typeof id === 'number' ? id : 0 });
+      if (pts.length < 3) continue;
+      // holes sit on the real eyes (the head as tracked, this frame's own points); a drawn face goes with the mask
+      const exact = face === 'cut';
+      const features = face !== 'none' && def.features ? def.features(track, viewOf(exact ? slot.root.matrixWorld : m), { w, h, exact }) : null;
+      // holes open while the face is read, and close when it is not: no guessing where the eyes are
+      const want = exact && features?.exact ? 1 : 0;
+      slot.holes = dt > 0 ? (slot.holes ?? want) + (want - (slot.holes ?? want)) * (1 - Math.exp(-dt / 0.09)) : slot.holes ?? want;
+      def.draw(this.octx, hull(pts), {
+        time: this.time, color: settings.maskColor, seed: typeof id === 'number' ? id : 0,
+        face, features, amount: slot.holes, picture: real?.picture ?? null, filter: real?.filter ?? 'none',
+      });
     }
   }
 
