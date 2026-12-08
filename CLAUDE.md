@@ -147,7 +147,8 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   strokes over a dark ground, eyes and mouth cut out, drawn or none. With drawn and with none and no cover under
   it, no face pixels shown: 96 frames of head turns, 80 frames of the profile clip, 60 frames of a talking reel
   (leak test, `COVER=off`). Cut out shows the real eyes and mouth by design, mirrored too, and through a cover.
-  Export frames in = frames out with sound. The colour row and the `eyes and mouth` keys show only for it and are
+  Export frames in = frames out with sound (the rtmw3d engine too: 23 frames of the reel, holes on the eyes and
+  mouth from its 68 face points). The colour row and the `eyes and mouth` keys show only for it and are
   remembered; it has its own choice of cover (`underlayFlat`, none by default); fit by points is off for it.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
