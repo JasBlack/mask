@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { FOV_DEG, HEAD_PROXY, CANON } from '../tracking/canonical.js';
 import { FACE, HOLD } from '../tracking/headTracker.js';
 import { createPuppet } from '../body/puppet.js';
-import { Cover } from './cover.js';
+import { Cover, HEAD_SHAPES, SPHERE, hull } from './cover.js';
 import { Scenery } from './scenery.js';
 import { Glow } from './bloom.js';
 
@@ -78,6 +78,7 @@ export class Stage {
       showLandmarks: false,
       showMask: true,
       glow: 1, // how bright what shines is, and how far its light spills (0: none)
+      maskColor: '#ff4d6d', // for masks whose colour can be chosen (the Scribble)
     };
     this.fit = { ...IDENTITY_FIT };
     this.maskDef = null;
@@ -102,6 +103,7 @@ export class Stage {
    * @returns {string} a PNG data URL with a clear background
    */
   thumbnail(def, size = 176) {
+    if (def.thumbnail) return def.thumbnail(this.settings.maskColor, size); // a mask drawn flat draws its own
     const made = def.create();
     made.update?.({ dt: 0, time: 0, blend: {}, state: FACE, angVel: _v.set(0, 0, 0) });
     const holder = new THREE.Group();
@@ -310,6 +312,7 @@ export class Stage {
       // a simulated place: the camera's picture is not drawn at all
       octx.drawImage(this.gl, 0, 0, w, h);
       this._shine(camera);
+      this._flat(camera);
       octx.restore();
       this.report.hidden = false;
       return;
@@ -332,6 +335,7 @@ export class Stage {
     }
     octx.drawImage(this.gl, 0, 0, w, h);
     this._shine(camera);
+    this._flat(camera);
 
     if (settings.showLandmarks) {
       octx.fillStyle = this.palette.accent;
@@ -365,6 +369,30 @@ export class Stage {
     octx.globalCompositeOperation = 'lighter';
     octx.drawImage(this.gl, 0, 0, this.w, this.h);
     octx.globalCompositeOperation = 'source-over';
+  }
+
+  /**
+   * A mask drawn flat over the picture (the Scribble): over the outline of the whole head, skull and jaw, as the
+   * head is turned and where the fit puts it, seen through the camera the picture was drawn with.
+   */
+  _flat(camera) {
+    const def = this.maskDef;
+    if (!def?.flat || !this.settings.showMask) return;
+    const { w, h } = this;
+    for (const [id, slot] of this.slots) {
+      if (id === 'calibration' || !slot.group.visible) continue;
+      const m = slot.fit.matrixWorld;
+      const pts = [];
+      for (const { c, r } of HEAD_SHAPES) {
+        for (const [x0, y0, z0] of SPHERE) {
+          // a little beyond the head on every side
+          _v.set(c[0] + x0 * r[0] * 1.08, c[1] + y0 * r[1] * 1.08, c[2] + z0 * r[2] * 1.08).applyMatrix4(m).project(camera);
+          if (_v.z < -1 || _v.z > 1) continue;
+          pts.push([((_v.x + 1) / 2) * w, ((1 - _v.y) / 2) * h]);
+        }
+      }
+      if (pts.length >= 3) def.draw(this.octx, hull(pts), { time: this.time, color: this.settings.maskColor, seed: typeof id === 'number' ? id : 0 });
+    }
   }
 
   _pixelate(x, y, w, h, block) {
@@ -422,7 +450,7 @@ export class Stage {
 
   /** Does the fitted mask reach round a real head? A list of the sides where it falls short. */
   coverageGaps() {
-    if (!this.maskDef || this.maskDef.kind === 'rig') return [];
+    if (!this.maskDef || this.maskDef.kind === 'rig' || this.maskDef.flat) return [];
     if (!this._maskBox) {
       // the mask's own extent, measured once per mask
       const probe = this.maskDef.create();

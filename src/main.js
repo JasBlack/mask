@@ -12,6 +12,7 @@ import { CANON, FACE_OVAL } from './tracking/canonical.js';
 import { Stage, IDENTITY_FIT } from './render/stage.js';
 import { satyr } from './masks/satyr.js';
 import { living } from './masks/living.js';
+import { scribble } from './masks/scribble.js';
 import { helm } from './masks/helm.js';
 import { bag } from './masks/bag.js';
 import { loadGlbMask } from './masks/glb.js';
@@ -36,6 +37,7 @@ const els = {
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
   skyRow: $('sky-row'), skyOpen: $('sky-open'), skyClear: $('sky-clear'), skyInput: $('sky-input'),
   build: $('build'), buildVal: $('build-val'), bodyHint: $('body-hint'),
+  maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'),
   waiting: $('waiting'), waitingText: $('waiting-text'),
 };
 const exportKeys = all('[data-do=export]');
@@ -54,10 +56,10 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1,
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d',
 });
 const fits = store.load('fits', {});
-const masks = [living, satyr, helm, bag];
+const masks = [living, scribble, satyr, helm, bag];
 
 const state = {
   kind: null, // 'camera' | 'file'
@@ -152,8 +154,9 @@ function drawThumbnails() {
 function renderMaskList() {
   els.masks.replaceChildren();
   for (const m of masks) {
-    // before the tracker is ready, the pictures wait (they hold the page); a mask added later is drawn at once
-    if (!m.thumb && tracker) m.thumb = stage.thumbnail(m);
+    // before the tracker is ready, the pictures wait (they hold the page); a mask added later is drawn at once.
+    // A mask drawn flat draws its own picture, quickly
+    if (!m.thumb && (tracker || m.thumbnail)) m.thumb = stage.thumbnail(m);
     const b = document.createElement('button');
     b.className = 'tile';
     b.type = 'button';
@@ -184,7 +187,11 @@ function selectMask(id) {
   renderMaskList();
   els.maskHint.textContent = m.kind === 'glb' ? `${m.note.toLowerCase()}. size and place it under fit, on the right`
     : m.kind === 'rig' ? `${m.note.toLowerCase()}. it moves with your whole body`
-      : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
+      : m.flat ? 'drawn over the whole head, in profile too, and drawn again every moment. size and place it under fit'
+        : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
+  els.maskColour.hidden = !m.colorable;
+  // fitting by points lines up a 3D mask's eyes and mouth: a scribble has none
+  els.fitPoints.disabled = !!m.flat;
   syncBody();
   applyFit({ quiet: true });
 }
@@ -788,6 +795,27 @@ els.margin.addEventListener('input', () => {
   redraw();
 });
 els.look.addEventListener('input', () => { stage.settings.look = els.look.value; savePref('look', els.look.value); redraw(); });
+/** The colour of a mask that takes one: a swatch, or any colour from the picker. */
+function setMaskColor(color, { save = true } = {}) {
+  stage.settings.maskColor = color;
+  for (const b of els.maskColour.querySelectorAll('button.swatch')) b.setAttribute('aria-pressed', String(b.dataset.color === color));
+  const preset = [...els.maskColour.querySelectorAll('button.swatch')].some((b) => b.dataset.color === color);
+  const any = els.maskColourPick.parentElement;
+  any.setAttribute('aria-pressed', String(!preset));
+  any.style.background = preset ? '' : color;
+  if (!preset) els.maskColourPick.value = color;
+  if (save) savePref('maskColor', color);
+  // its picture in the list is in the colour
+  for (const m of masks) if (m.colorable) m.thumb = null;
+  renderMaskList();
+  redraw();
+}
+for (const b of els.maskColour.querySelectorAll('button.swatch')) {
+  b.style.background = b.dataset.color;
+  b.addEventListener('click', () => setMaskColor(b.dataset.color));
+}
+els.maskColourPick.addEventListener('input', () => setMaskColor(els.maskColourPick.value));
+
 els.glow.addEventListener('input', () => {
   stage.settings.glow = Number(els.glow.value);
   els.glowVal.textContent = stage.settings.glow.toFixed(2);
@@ -914,6 +942,7 @@ async function init() {
   paintRange(els.margin);
   els.marginVal.textContent = Number(prefs.margin).toFixed(2);
   els.look.value = prefs.look;
+  setMaskColor(prefs.maskColor, { save: false });
   els.glow.value = prefs.glow;
   paintRange(els.glow);
   els.glowVal.textContent = Number(prefs.glow).toFixed(2);

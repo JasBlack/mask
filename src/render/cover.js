@@ -28,12 +28,12 @@ const LIMBS = [
 const canvas = () => document.createElement('canvas');
 
 // a head as solid shapes in the head tracker's own space (cm): the skull, and the jaw and chin under it
-const HEAD_SHAPES = [
+export const HEAD_SHAPES = [
   { c: HEAD_PROXY.center, r: HEAD_PROXY.radii },
   { c: [0, -8.6, 1.4], r: [7.4, 7.2, 7.6] },
 ];
 // points over the surface of a unit sphere, to be stretched into each shape
-const SPHERE = [];
+export const SPHERE = [];
 for (let i = 0; i <= 8; i++) {
   const lat = (i / 8 - 0.5) * Math.PI;
   for (let j = 0; j < 16; j++) {
@@ -60,7 +60,7 @@ function dilate(a, w, h, r, tmp) {
 }
 
 /** The outline round a set of points (Andrew's monotone chain). */
-function hull(points) {
+export function hull(points) {
   points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lower = [], upper = [];

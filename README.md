@@ -18,7 +18,8 @@ On the left:
   between your own joints so it has your height and reach). Drop a `.glb` on the page to add your own: a head
   model becomes a mask; a rigged character (Mixamo, VRM, Ready Player Me, and most humanoid skeletons) moves with
   your whole body (Meshy's auto-rigged "biped" files included). Your own characters are remembered in this
-  browser. `show character` off leaves only the cover.
+  browser. `show character` off leaves only the cover. The `scribble` takes a colour: pick one of the swatches
+  under the characters, or `+` for any colour.
 - **Scene.** `camera` keeps the real picture, with the character over you. `stage` puts the character in a
   simulated place (`void`, `studio`, `dusk`), and nothing of the real picture is shown. Drop a 360 picture (2:1)
   on the page to stand in that instead.
@@ -168,6 +169,11 @@ to look for how a mask is driven by expression.
   of thick charcoal tentacles for hair, horns arching out of it, a long dark curly beard with bright stripes. Every
   tentacle swings and lags when you move your head, writhes on its own, and has light running down it, faster and
   brighter while you talk. The beard hangs from the jaw, so it moves when you speak.
+- **Scribble** (`scribble.js`): the head scribbled out in marker, in a colour you choose. Not 3D: it is drawn
+  flat over the picture, inside the outline of the whole head as it turns (so a profile is covered too), and drawn
+  again twelve times a second with new strokes, like hand-drawn animation. A fat zigzag of ink fills the outline
+  with every pass overlapping the last, so nothing shows between strokes; a darker hatch and looping strokes in
+  two shades of the colour go over it.
 - **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.
 - **Paper Bag** (`bag.js`): a drawn face that blinks and talks.

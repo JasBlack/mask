@@ -158,3 +158,12 @@ a.jb-mi:hover,a.jb-mi:focus-visible{background:var(--key,#222326);outline:none}
 .jb-tag.out{opacity:0;transform:translateY(8px)}
 .jb-tag b{font-weight:800}
 .jb-tag button{background:none;border:0;color:var(--muted,#8a8b90);font:14px/1 'IBM Plex Mono',monospace;cursor:pointer;padding:0 0 0 4px}
+
+/* the colour of a mask that takes one (the Scribble): the swatches show the mask's colours, not the tool's */
+.mask-colour{margin:10px 0 0}
+.swatches{display:flex;flex-wrap:wrap;gap:5px}
+.swatch{position:relative;width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--keyline);cursor:pointer;overflow:hidden}
+.swatch[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+.swatch:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+.swatch.any::after{content:'+';position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--text);pointer-events:none;mix-blend-mode:difference}
+.swatch.any input{position:absolute;inset:-4px;width:calc(100% + 8px);height:calc(100% + 8px);opacity:0;cursor:pointer;border:0;padding:0}

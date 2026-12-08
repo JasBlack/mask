@@ -33,7 +33,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.5.3">
+<body data-ui="dark" data-tool="mask" data-version="0.6.0">
 
 <header class="topbar">
   <div class="hl">
@@ -109,6 +109,20 @@
     <section class="panel">
       <div class="panel-title"><b>character</b><span>pick one</span></div>
       <div class="tiles" id="masks" role="radiogroup" aria-label="Character"></div>
+      <div class="control mask-colour" id="mask-colour" hidden>
+        <span class="control-top"><span>colour</span></span>
+        <div class="swatches" role="group" aria-label="Colour of the mask">
+          <button type="button" class="swatch" data-color="#111111" aria-label="black" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#f4f4f4" aria-label="white" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#ff4d6d" aria-label="red" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#ff8a1f" aria-label="orange" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#ffd60a" aria-label="yellow" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#36d986" aria-label="green" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#2f7dff" aria-label="blue" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#9b5cff" aria-label="violet" aria-pressed="false"></button>
+          <label class="swatch any" title="Any colour" aria-pressed="false"><input type="color" id="mask-colour-pick" value="#ff4d6d" aria-label="Any colour"></label>
+        </div>
+      </div>
       <div class="seg" role="group" aria-label="How much of the person the character covers" id="character" style="margin-top:9px">
         <button type="button" aria-pressed="true" data-value="head" title="A mask on the head (B)">head</button>
         <button type="button" aria-pressed="false" data-value="body" title="A whole figure, head to foot (B)">whole body</button>
