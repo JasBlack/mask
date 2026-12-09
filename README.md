@@ -24,10 +24,14 @@ On the left:
 - **Scene.** `camera` keeps the real picture, with the character over you. `stage` puts the character in a
   simulated place (`void`, `studio`, `dusk`), and nothing of the real picture is shown. Drop a 360 picture (2:1)
   on the page to stand in that instead. `layer` shows only the character, exactly where it sits in the picture,
-  on a flat `green`, `blue` or `pink`: export that, lay it over your original video in an editor and key the
-  colour out. The layer has one frame for each frame of the original and no sound. With the scribble's eyes and
-  mouth `cut out`, the holes are left empty, so your own show through. A layer hides nothing by itself: where
-  the mask loses your head, the original shows your face.
+  on a flat `green`, `blue` or `pink`. `export video` then saves two files: `name-layer.mp4`, the character
+  alone, and `name-underneath.mp4`, your real video with nothing hidden, written again so the two match frame
+  for frame (same size, same constant frame rate, upright) whatever your camera recorded. Put the layer over the
+  other in an editor and key the colour out. The sound is on the real video and not on the layer, so it does not
+  play twice. `also the video underneath` off saves the layer alone, with the sound in it. If your browser keeps
+  only one of the two files, `save layer again` and `save video again` hand each over once more. With the
+  scribble's eyes and mouth `cut out`, the holes are left empty, so your own show through. A layer hides nothing
+  by itself: where the mask loses your head, the video underneath shows your face.
 - **Cover.** What hides the real person under the character: `pixels`, `erase`, `paint`, `blur` or `none`. It
   covers all of a head: hair, beard, a bald scalp, ears, the back of the head in profile. In whole-body mode it
   covers the whole person. `erase` paints in the place as it looks with nobody there, learned as the video runs,

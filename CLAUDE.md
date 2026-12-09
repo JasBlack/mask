@@ -124,6 +124,8 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
   its colour, export only), and `COVER=off` before `leak.mjs` runs with no cover under the mask, which is how the
   Scribble is used. `FACE=cut` shows the real eyes and mouth, so the leak test reports them.
 - `SCENE=camera|stage|layer` and `SCREEN=green|blue|pink` before `export.mjs` set the scene and the layer's colour.
+  As a layer it saves two files, the second next to the first with `-underneath` in its name; `UNDER=off` saves
+  the layer alone.
 - `leak.mjs` marks what it found: the saved picture of a frame that showed real face has the shown pixels in green
   and the judge's face outline in white. Run it over the whole clip, not the first seconds (its last argument
   caps the frames): the Scribble's bare cheek in profile was only in the later turns.
@@ -162,8 +164,15 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   remembered; it has its own choice of cover (`underlayFlat`, none by default); fit by points is off for it.
 - Layer (0.6.0, the owner: "export the scribble layer against greenscreen", "a layer that i can paste over the
   original"): scene `layer`, the character alone on green, blue or pink. Export of the reel: 186 frames at 30, as
-  the original, no sound; keyed over the original with ffmpeg (`chromakey`, `overlay`) it lands on the head in
+  the original; keyed over the original with ffmpeg (`chromakey`, `overlay`) it lands on the head in
   every frame looked at, the real eyes and mouth in the holes. Works for the 3D masks too (seen, not keyed).
+- Two files from one export (0.6.1, the owner: "exports the real video underneath, and the mask layer as a
+  separate video"; "the sound should stay on the original at least and the mask layer not, when exporting both
+  layers, or it should stay baked in if its all on one layer"): `name-layer` without sound and
+  `name-underneath` with it; the layer alone keeps the sound. The reel: 186 frames each at 30, the underneath
+  file against the original 46 dB on average and never under 42 (so no frame is shifted). A sideways source with
+  frames dropped at random (144 frames, about 23.35 a second): both files upright, 144 frames each, the layer on
+  the head in the five moments looked at.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -177,7 +186,9 @@ Known limits:
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
-- Record has no sound. Export holds the whole output in memory, so very long videos may not fit.
+- Record has no sound, also with `keep sound` on (the key is for export; it sits next to `record`, which may be
+  what the owner meant by "the sound didnt stay in recording"). Export holds the whole output in memory, so very
+  long videos may not fit; with two files the first is handed over before the second is made.
 - The Iridescent and Living Satyrs are made in code from the character sheet: stand-ins until the sculpt exists as
   a `.glb`. The living tentacles can be hung on any mask (`tentacles.js`); on an imported head they are not yet.
 
@@ -299,8 +310,12 @@ Unverified:
   (`slot.flat`, grows in 0.04 s, shrinks in 0.9 s), so the hole stays put and the mouth moves inside it.
 - Scene `layer` (`settings.keyColor`): no frame and no cover are drawn, only the key colour, the 3D render, the
   glow and the flat masks with `open` holes (nothing drawn through them). `exportFile({ layer })` names the file
-  `-layer` and leaves the sound out (the original it goes over has it). The layer only fits its original if the
-  frames match one for one, which is why `steadyRate` must pick the nearest rate. A glow is added light, so on a
+  `-layer`. `exportUnderneath` writes the real picture the same way (same `process` path, size and rate), which
+  is what makes the pair match on a phone's variable frame rate; it is the one place the tool writes an unmasked
+  picture, and only in this scene. With both files the sound goes on the underneath one only (`both` in
+  `runExport`). Two downloads in a row: a browser may ask, or keep only the first, hence the `#save-again` keys.
+  The layer only fits its original if the frames match one for one, which is why `steadyRate` must pick the
+  nearest rate. A glow is added light, so on a
   key colour it should leave a halo an editor will not key cleanly (not tried). `screenHint` warns when a
   colourable mask is within 55 degrees of hue of the screen.
 

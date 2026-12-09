@@ -7,7 +7,7 @@
 // LiveRecorder: records the finished picture while it plays (camera or file).
 import {
   Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat, WebMOutputFormat, CanvasSource,
-  canEncodeVideo, QUALITY_HIGH,
+  canEncodeVideo, QUALITY_HIGH, QUALITY_VERY_HIGH,
 } from 'mediabunny';
 
 /** The best file format this browser can encode: H.264 in MP4 where there is an encoder for it, otherwise WebM. */
@@ -46,14 +46,13 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
  *   tracker: import('../tracking/headTracker.js').HeadTracker,
  *   stage: import('../render/stage.js').Stage,
  *   keepAudio?: boolean,
- *   layer?: boolean,   the picture is a layer for an editor (the character alone on a flat colour): named so, no sound
+ *   layer?: boolean,   the picture is a layer for an editor (the character alone on a flat colour): named so
  *   onProgress?: (fraction: number, frames: number) => void,
  *   signal?: AbortSignal,
  * }} o
  * @returns {Promise<{ blob: Blob, filename: string, frames: number, hadAudio: boolean, audioKept: boolean, codec: string, log: object[] }>}
  */
 export async function exportFile(file, { tracker, stage, keepAudio = true, layer = false, onProgress, signal }) {
-  if (layer) keepAudio = false; // the original it is laid over has the sound: a second copy would double it
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const video = await input.getPrimaryVideoTrack();
   if (!video) throw new Error('No video track found in this file.');
@@ -120,6 +119,65 @@ export async function exportFile(file, { tracker, stage, keepAudio = true, layer
     blob: new Blob([output.target.buffer], { type: format.mimeType }),
     filename: `${stem}-${layer ? 'layer' : 'masked'}${format.fileExtension}`,
     frames, frameRate, hadAudio, audioKept, codec, log,
+  };
+}
+
+/**
+ * The real picture, written again with nothing on it: the video that goes under a layer in an editor. It is read
+ * and written the same way as the layer (same size, same constant frame rate, frames upright), so the two files
+ * match frame for frame whatever the source was: a phone's variable frame rate or sideways frames would not.
+ * NOTHING IS MASKED HERE. It is only for the layer scene, where the person asked for their own video back.
+ * @param {File} file
+ * @param {{ keepAudio?: boolean, onProgress?: (fraction: number, frames: number) => void, signal?: AbortSignal }} o
+ */
+export async function exportUnderneath(file, { keepAudio = true, onProgress, signal } = {}) {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  const video = await input.getPrimaryVideoTrack();
+  if (!video) throw new Error('No video track found in this file.');
+  const W = even(video.displayWidth), H = even(video.displayHeight);
+  const { codec, format } = await pickFormat(W, H);
+  const frameRate = steadyRate((await video.computePacketStats(240)).averagePacketRate);
+  const output = new Output({ format, target: new BufferTarget() });
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  let frames = 0;
+  const conversion = await Conversion.init({
+    input, output,
+    tracks: 'primary',
+    showWarnings: false,
+    video: {
+      codec,
+      quality: QUALITY_VERY_HIGH, // an editor will encode it once more
+      forceTranscode: true,
+      frameRate,
+      allowTransformationMetadata: false,
+      processedWidth: W,
+      processedHeight: H,
+      process: async (sample) => {
+        sample.draw(ctx, 0, 0, W, H);
+        if (++frames % 8 === 0) await pause();
+        return canvas;
+      },
+    },
+    audio: keepAudio ? {} : { discard: true },
+  });
+  if (!conversion.isValid) throw new Error('This video cannot be converted in this browser (its video codec could not be decoded).');
+  conversion.onProgress = (p) => onProgress?.(p, frames);
+  const onAbort = () => conversion.cancel();
+  signal?.addEventListener('abort', onAbort);
+  try {
+    await conversion.execute();
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
+  const hadAudio = (await input.getPrimaryAudioTrack()) != null;
+  const audioKept = keepAudio && conversion.utilizedTracks.some((t) => t.type === 'audio');
+  const stem = file.name.replace(/\.[^.]+$/, '') || 'video';
+  return {
+    blob: new Blob([output.target.buffer], { type: format.mimeType }),
+    filename: `${stem}-underneath${format.fileExtension}`,
+    frames, frameRate, hadAudio, audioKept, codec,
   };
 }
 

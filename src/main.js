@@ -16,7 +16,7 @@ import { scribble } from './masks/scribble.js';
 import { helm } from './masks/helm.js';
 import { bag } from './masks/bag.js';
 import { loadGlbMask } from './masks/glb.js';
-import { exportFile, LiveRecorder, saveBlob } from './export/exporter.js';
+import { exportFile, exportUnderneath, LiveRecorder, saveBlob } from './export/exporter.js';
 import * as store from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +30,7 @@ const els = {
   showMask: $('show-mask'), maskHint: $('mask-hint'),
   underlay: $('underlay'), strict: $('strict'), keepAudio: $('keep-audio'),
   exportBusy: $('export-busy'), exportCancel: $('export-cancel'), meter: $('meter'), meterFill: $('meter-fill'), saveNote: $('save-note'),
+  layerRow: $('layer-row'), withVideo: $('with-video'), saveAgain: $('save-again'),
   fitReset: $('fit-reset'), fitPoints: $('fit-points'), guideHead: $('guide-head'), coverage: $('coverage'),
   margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), enginePick: $('engine-pick'), look: $('look'), glow: $('glow'), glowVal: $('glow-val'),
   scrubrow: $('scrubrow'), scrub: $('scrub'), time: $('time'), duration: $('duration'), sound: $('sound'),
@@ -56,7 +57,7 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green',
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true,
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, satyr, helm, bag];
@@ -224,6 +225,7 @@ function syncBody() {
   const staged = stage.settings.scene === 'stage', screen = stage.settings.scene === 'layer';
   els.stageLook.hidden = els.skyRow.hidden = !staged;
   els.keyColour.hidden = !screen;
+  els.layerRow.hidden = !screen;
   els.sceneHint.textContent = staged
     ? 'a simulated place: nothing of the real picture is shown. drop a 360 picture (2:1) to stand in it'
     : screen ? screenHint()
@@ -627,9 +629,13 @@ async function runExport() {
   const started = performance.now();
   // the character alone on a flat colour: a layer for an editor, not a masked video
   const layer = stage.settings.scene === 'layer';
+  let first = null; // the file already saved, if the second one fails or is cancelled
+  // two files: the sound goes on the real video and not on the layer, or an editor would play it twice.
+  // one file, layer or masked video: the sound stays in it
+  const both = layer && pressed(els.withVideo);
   try {
     const res = await exportFile(state.file, {
-      tracker, stage, keepAudio: pressed(els.keepAudio), layer, signal: exportAbort.signal,
+      tracker, stage, keepAudio: pressed(els.keepAudio) && !both, layer, signal: exportAbort.signal,
       onProgress: (p, frames) => {
         els.meterFill.style.width = `${(p * 100).toFixed(1)}%`;
         state.exportText = `exporting ${Math.round(p * 100)}% · ${frames} frames`;
@@ -637,13 +643,36 @@ async function runExport() {
       },
     });
     saveBlob(res.blob, res.filename);
+    first = res.filename;
+    // with a layer, the real video too: written the same way, so the two match frame for frame in an editor
+    let under = null;
+    if (both) {
+      els.meterFill.style.width = '0';
+      under = await exportUnderneath(state.file, {
+        keepAudio: pressed(els.keepAudio), signal: exportAbort.signal,
+        onProgress: (p, frames) => {
+          els.meterFill.style.width = `${(p * 100).toFixed(1)}%`;
+          state.exportText = `the video underneath ${Math.round(p * 100)}% · ${frames} frames`;
+          describe();
+        },
+      });
+      saveBlob(under.blob, under.filename);
+      res.underneath = under;
+    }
+    offerAgain(under ? [res, under] : []);
     const held = res.log.filter((f) => f.hidden).length;
     const body = res.log.filter((f) => f.states.includes(BODY)).length;
     const secs = ((performance.now() - started) / 1000).toFixed(0);
-    toast(`saved ${res.filename}`);
+    toast(under ? 'saved two files' : `saved ${res.filename}`);
     const lost = res.log.filter((f) => f.states.includes(HOLD)).length;
     els.saveNote.textContent = layer
-      ? `saved ${res.filename}: ${res.frames} frames in ${secs} s, one for each frame of the original, without sound.`
+      ? (under
+        ? `saved two files in ${secs} s, ${res.frames} frames each: ${res.filename} (the character, no sound) and ${under.filename} (your real video, nothing hidden`
+          + `${under.audioKept ? ', with the sound' : ''}). put the layer over the other in an editor and key the colour out.`
+          + (under.frames !== res.frames ? ` the two differ by ${Math.abs(under.frames - res.frames)} frames: tell jas.black.` : '')
+          + ' if your browser kept only one of them, the keys above save each again.'
+        : `saved ${res.filename}: ${res.frames} frames in ${secs} s, one for each frame of the original, ${res.audioKept ? 'with the sound' : 'without sound'}.`)
+        + (pressed(els.keepAudio) && res.hadAudio && !(under ?? res).audioKept ? ' the sound could not be carried into the file.' : '')
         + (body ? ` on ${body} the face could not be read and the mask followed the head from the body.` : '')
         + (lost ? ` on ${lost} a head was lost: the mask stays where it last was, and the face may show in the original.` : '')
         + ' this layer hides nothing by itself. watch the finished video through before you publish it'
@@ -655,7 +684,9 @@ async function runExport() {
     window.__lastExport = res;
   } catch (err) {
     const cancelled = exportAbort.signal.aborted;
-    els.saveNote.textContent = cancelled ? 'export cancelled. nothing was saved' : `export failed: ${err.message}`;
+    offerAgain([]);
+    els.saveNote.textContent = (cancelled ? 'export cancelled. ' : `export failed: ${err.message}. `)
+      + (first ? `${first} was saved before that; the video underneath was not` : cancelled ? 'nothing was saved' : '');
     toast(cancelled ? 'export cancelled' : `export failed: ${err.message}`);
     if (!cancelled) console.error(err);
   } finally {
@@ -671,6 +702,20 @@ async function runExport() {
     if (wasPlaying) v.play().catch(() => {}); else tick();
     describe();
   }
+}
+
+/** Keys that save a finished file once more: a browser may keep only the first of two files saved in a row. */
+function offerAgain(files) {
+  els.saveAgain.replaceChildren(...files.map((f) => {
+    const key = document.createElement('button');
+    key.type = 'button';
+    key.className = 'key';
+    key.textContent = /-layer\./.test(f.filename) ? 'save layer again' : 'save video again';
+    key.title = f.filename;
+    key.addEventListener('click', () => saveBlob(f.blob, f.filename));
+    return key;
+  }));
+  els.saveAgain.hidden = !files.length;
 }
 
 // ---------------------------------------------------------------- fit by points
@@ -843,6 +888,7 @@ bindToggle(els.mirror, (on) => { stage.settings.mirror = on; redraw(); });
 bindToggle(els.guideHead, (on) => { stage.settings.showGuide = on; redraw(); });
 bindToggle(els.landmarks, (on) => { stage.settings.showLandmarks = on; redraw(); });
 bindToggle(els.keepAudio, (on) => savePref('keepAudio', on));
+bindToggle(els.withVideo, (on) => savePref('withVideo', on));
 bindToggle(els.sound, (on) => { els.video.muted = !on; });
 
 els.margin.addEventListener('input', () => {
@@ -1009,6 +1055,7 @@ async function init() {
   setPressed(els.strict, prefs.strict);
   setPressed(els.showMask, prefs.showMask);
   setPressed(els.keepAudio, prefs.keepAudio);
+  setPressed(els.withVideo, prefs.withVideo);
   els.margin.value = prefs.margin;
   paintRange(els.margin);
   els.marginVal.textContent = Number(prefs.margin).toFixed(2);
