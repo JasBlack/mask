@@ -39,8 +39,9 @@ On the left:
   just there cannot be found. The scribble hides the face by itself and keeps its own choice of cover, `none`
   unless you pick one: your hair and neck stay in the picture.
 - **Save.** `export video` writes the file again with the character on every frame and carries the sound over
-  (turn `keep sound` off if your voice matters). `record` saves the picture as you see it, without sound. Both
-  write MP4 (H.264) at a constant frame rate, the same as the video that went in.
+  (turn `keep sound` off if your voice matters). `record` saves the picture as you see it while it plays, with
+  the video's sound if `keep sound` is on; a camera recording has no sound (the microphone is never asked for).
+  Both write MP4 (H.264) at a constant frame rate: export the same as the video that went in, record 30.
 
 On the right:
 

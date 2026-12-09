@@ -23,7 +23,8 @@ await page.click('.transport [data-do=record]');
 await page.waitForFunction(() => document.querySelector('.transport [data-do=record]').classList.contains('recording'));
 console.log('recording; rec light on:', await page.evaluate(() => document.getElementById('led-rec').classList.contains('on')));
 await page.waitForTimeout(6000);
-const download = page.waitForEvent('download', { timeout: 60000 });
+// (on a computer with no graphics card the encoder is far behind by now: it can take minutes to catch up)
+const download = page.waitForEvent('download', { timeout: 600000 });
 await page.click('.transport [data-do=record]');
 const d = await download;
 await d.saveAs(`${outDir}/${d.suggestedFilename()}`);

@@ -16,7 +16,7 @@ import { scribble } from './masks/scribble.js';
 import { helm } from './masks/helm.js';
 import { bag } from './masks/bag.js';
 import { loadGlbMask } from './masks/glb.js';
-import { exportFile, exportUnderneath, LiveRecorder, saveBlob } from './export/exporter.js';
+import { exportFile, exportUnderneath, fileHasSound, LiveRecorder, saveBlob } from './export/exporter.js';
 import * as store from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -587,6 +587,33 @@ function showRecording(on) {
   describe();
 }
 
+// The video's sound, for a recording. Once a recording has needed it the video element plays through this graph
+// for good (a browser allows one per element): to the speakers through `speakers`, and to the recorder through `tap`.
+let sound = null;
+function soundGraph() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!sound) {
+    const ctx = new AC();
+    const source = ctx.createMediaElementSource(els.video);
+    const speakers = ctx.createGain();
+    source.connect(speakers);
+    speakers.connect(ctx.destination);
+    const tap = ctx.createMediaStreamDestination();
+    source.connect(tap);
+    sound = { ctx, speakers, tap };
+  }
+  return sound;
+}
+/** Who hears the video. A recording with sound needs the element itself unmuted, so the `sound` key turns the
+ *  speakers down instead; at any other time it mutes the element, as before. */
+function applySound() {
+  const on = pressed(els.sound), taping = !!state.recorder?.sound;
+  if (sound) sound.speakers.gain.value = taping && !on ? 0 : 1;
+  if (state.kind === 'file') els.video.muted = taping ? false : !on;
+  if (on || taping) sound?.ctx.resume().catch(() => {});
+}
+
 async function toggleRecord() {
   if (!state.kind || state.exporting) return;
   if (!tracker && !state.recorder) { toast('the tracker is still getting ready. a moment'); return; }
@@ -594,16 +621,35 @@ async function toggleRecord() {
     const rec = state.recorder;
     state.recorder = null;
     showRecording(false);
+    applySound();
     const res = await rec.stop();
     saveBlob(res.blob, res.filename);
     toast(`saved ${res.filename}`);
-    els.saveNote.textContent = `saved ${res.filename}: ${res.seconds.toFixed(1)} s at ${res.fps} frames a second, every frame masked`;
+    els.saveNote.textContent = `saved ${res.filename}: ${res.seconds.toFixed(1)} s at ${res.fps} frames a second, every frame masked, ${res.sound ? 'with the sound' : 'without sound'}`;
+    window.__lastRecording = res;
     return;
   }
   try {
-    state.recorder = await LiveRecorder.start(els.out);
+    // a video file's own sound goes into the recording with `keep sound` on. A camera has none here: the
+    // microphone is never asked for
+    let track = null;
+    const wanted = state.kind === 'file' && pressed(els.keepAudio) && await fileHasSound(state.file);
+    if (wanted) {
+      try {
+        const graph = soundGraph();
+        await graph.ctx.resume();
+        track = graph.tap.stream.getAudioTracks()[0] ?? null;
+      } catch (err) {
+        console.warn('[mask] record sound:', err);
+      }
+    }
+    state.recorder = await LiveRecorder.start(els.out, 30, { audioTrack: track });
+    applySound();
     showRecording(true);
-    els.saveNote.textContent = 'recording the picture as you see it, without sound. press record again to stop';
+    els.saveNote.textContent = state.recorder.sound ? 'recording the picture as you see it, with the video\'s sound. press record again to stop'
+      : state.kind === 'camera' ? 'recording the picture as you see it. a camera recording has no sound. press record again to stop'
+        : wanted ? 'recording the picture as you see it. this browser cannot record the sound. press record again to stop'
+          : 'recording the picture as you see it, without sound. press record again to stop';
   } catch (err) {
     toast(err.message);
   }
@@ -889,7 +935,7 @@ bindToggle(els.guideHead, (on) => { stage.settings.showGuide = on; redraw(); });
 bindToggle(els.landmarks, (on) => { stage.settings.showLandmarks = on; redraw(); });
 bindToggle(els.keepAudio, (on) => savePref('keepAudio', on));
 bindToggle(els.withVideo, (on) => savePref('withVideo', on));
-bindToggle(els.sound, (on) => { els.video.muted = !on; });
+bindToggle(els.sound, () => applySound());
 
 els.margin.addEventListener('input', () => {
   stage.settings.margin = Number(els.margin.value);

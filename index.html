@@ -33,7 +33,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.6.1">
+<body data-ui="dark" data-tool="mask" data-version="0.6.2">
 
 <header class="topbar">
   <div class="hl">
@@ -188,7 +188,7 @@
       <button type="button" class="key primary wide" data-do="export" disabled>export video</button>
       <div class="keys-row">
         <button type="button" class="key ink" data-do="record" disabled><span class="dot"></span> <span class="label">record</span></button>
-        <button type="button" class="key toggle" id="keep-audio" aria-pressed="true" title="Carry the video's sound into the export">keep sound</button>
+        <button type="button" class="key toggle" id="keep-audio" aria-pressed="true" title="Carry the video's sound into the export and the recording">keep sound</button>
       </div>
       <div class="keys-row" id="layer-row" hidden>
         <button type="button" class="key toggle" id="with-video" aria-pressed="true" title="Export two files: the layer, and your real video written to match it frame for frame">also the video underneath</button>
@@ -198,7 +198,7 @@
       </div>
       <div class="meter" id="meter" hidden><i id="meter-fill"></i></div>
       <div class="keys-row" id="save-again" hidden></div>
-      <p class="hint" id="save-note">export reads the file frame by frame: every frame gets its mask, however slow the computer. record saves what you see, without sound</p>
+      <p class="hint" id="save-note">export reads the file frame by frame: every frame gets its mask, however slow the computer. record saves what you see as it plays</p>
     </section>
   </aside>
 

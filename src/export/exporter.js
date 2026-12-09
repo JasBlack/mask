@@ -7,7 +7,7 @@
 // LiveRecorder: records the finished picture while it plays (camera or file).
 import {
   Input, Output, Conversion, ALL_FORMATS, BlobSource, BufferTarget, Mp4OutputFormat, WebMOutputFormat, CanvasSource,
-  canEncodeVideo, QUALITY_HIGH, QUALITY_VERY_HIGH,
+  canEncodeVideo, getFirstEncodableAudioCodec, MediaStreamAudioTrackSource, QUALITY_HIGH, QUALITY_VERY_HIGH,
 } from 'mediabunny';
 
 /** The best file format this browser can encode: H.264 in MP4 where there is an encoder for it, otherwise WebM. */
@@ -181,45 +181,101 @@ export async function exportUnderneath(file, { keepAudio = true, onProgress, sig
   };
 }
 
+/** Whether a video file has a sound track at all. */
+export async function fileHasSound(file) {
+  try {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    return (await input.getPrimaryAudioTrack()) != null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Records the output canvas as it is drawn: call frame() after each finished picture.
- * The file runs at a constant 30 frames a second. Each finished picture goes into the next free slot of that
- * grid; when pictures come slower than the grid, the newest one also fills the slots that were waiting for it.
+ * The file runs at a constant 30 frames a second. Each finished picture goes into the slot of the moment it was
+ * taken; when pictures come slower than the grid, the slots in between keep the picture before it, as the screen
+ * did (the recorder keeps its own copy, the tape, for that).
+ * With `audioTrack` (a live audio track: the playing video's sound) the sound is recorded beside the picture.
+ * `rec.sound` says whether it is: a browser with no audio encoder records the picture alone.
  */
 export class LiveRecorder {
-  static async start(canvas, fps = 30) {
+  static async start(canvas, fps = 30, { audioTrack = null } = {}) {
     const { codec, format } = await pickFormat(even(canvas.width), even(canvas.height));
     const rec = new LiveRecorder();
     rec.fps = fps;
     rec.format = format;
     rec.output = new Output({ format, target: new BufferTarget() });
-    rec.source = new CanvasSource(canvas, { codec, quality: QUALITY_HIGH, keyFrameInterval: 2, sizeChangeBehavior: 'contain' });
+    // the tape: the last finished picture, kept so a slot that had to wait can still be given the picture that
+    // was showing at its moment. It starts with what is on the screen now
+    rec.canvas = canvas;
+    rec.tape = document.createElement('canvas');
+    rec.tape.width = even(canvas.width);
+    rec.tape.height = even(canvas.height);
+    rec.tapeCtx = rec.tape.getContext('2d', { alpha: false });
+    rec._copy();
+    rec.source = new CanvasSource(rec.tape, { codec, quality: QUALITY_HIGH, keyFrameInterval: 2, sizeChangeBehavior: 'contain' });
     rec.output.addVideoTrack(rec.source, { frameRate: fps });
+    rec.sound = false;
+    if (audioTrack) {
+      const settings = audioTrack.getSettings?.() ?? {};
+      const audioCodec = await getFirstEncodableAudioCodec(format.getSupportedAudioCodecs(), {
+        numberOfChannels: settings.channelCount ?? 2, sampleRate: settings.sampleRate ?? 48000, bitrate: QUALITY_HIGH,
+      }).catch(() => null);
+      if (audioCodec) {
+        rec.audio = new MediaStreamAudioTrackSource(audioTrack, { codec: audioCodec, bitrate: QUALITY_HIGH });
+        rec.audio.errorPromise.catch((err) => console.warn('[mask] record sound:', err));
+        rec.output.addAudioTrack(rec.audio);
+        rec.sound = true;
+      }
+    }
     await rec.output.start();
-    rec.t0 = null;
+    // With sound the clock starts here, where the sound's own clock starts (its first samples, a moment from
+    // now): a picture is put in the slot of the moment it was taken, so the two stay together. Without sound it
+    // starts at the first picture, as it always did.
+    rec.t0 = rec.sound ? performance.now() : null;
     rec.next = 0; // the next slot to fill
     rec.queue = Promise.resolve();
     rec.pending = 0;
     return rec;
   }
 
+  /** The finished picture onto the tape (whole, should the picture have changed its shape since the start). */
+  _copy() {
+    const { canvas, tape, tapeCtx: g } = this;
+    if (!canvas.width || !canvas.height) return;
+    const k = Math.min(tape.width / canvas.width, tape.height / canvas.height);
+    const w = canvas.width * k, h = canvas.height * k;
+    if (w < tape.width - 0.5 || h < tape.height - 0.5) { g.fillStyle = '#000'; g.fillRect(0, 0, tape.width, tape.height); }
+    g.drawImage(canvas, (tape.width - w) / 2, (tape.height - h) / 2, w, h);
+  }
+
+  /** The tape as it is now into the next slot. (The tape is read when add() is called.) */
+  _add() {
+    this.pending++;
+    const done = this.source.add(this.next / this.fps, 1 / this.fps);
+    this.next++;
+    this.queue = this.queue.then(() => done).catch((err) => console.warn('[mask] record:', err)).finally(() => { this.pending--; });
+  }
+
   frame(nowMs, last = false) {
     if (this.t0 == null) this.t0 = nowMs;
     const slot = Math.round(((nowMs - this.t0) / 1000) * this.fps);
     // More than a second of pictures waiting on the encoder: let this one go by. The slots it would have filled
-    // are filled by the next picture, so the file keeps its rate, and only finished, masked pictures are ever
-    // handed to the encoder. The last picture is never let go by: it carries the file to the moment it was stopped.
+    // keep the picture before it, so the file keeps its rate, and only finished, masked pictures are ever handed
+    // to the encoder. The last picture is never let go by: it carries the file to the moment it was stopped.
     if (slot < this.next || (this.pending > this.fps && !last)) return;
-    for (; this.next <= slot; this.next++) {
-      const t = this.next / this.fps;
-      this.pending++;
-      // the canvas is read when add() is called, so every slot written here holds this picture
-      const done = this.source.add(t, 1 / this.fps);
-      this.queue = this.queue.then(() => done).catch((err) => console.warn('[mask] record:', err)).finally(() => { this.pending--; });
-    }
+    // The slots that were waiting get the picture that was showing then, not this one: until 0.6.2 they got this
+    // one, which put a picture into the file up to a second before its moment. Nobody could tell without sound.
+    while (this.next < slot) this._add();
+    this._copy();
+    this._add();
   }
 
   async stop() {
+    // the sound ends now: the pictures still waiting on the encoder can take seconds on a slow computer, and
+    // everything heard meanwhile would be added to the end of the file
+    this.audio?.pause();
     if (this.t0 != null) this.frame(performance.now(), true);
     await this.queue;
     await this.output.finalize();
@@ -227,7 +283,7 @@ export class LiveRecorder {
     return {
       blob: new Blob([this.output.target.buffer], { type: this.format.mimeType }),
       filename: `mask-${stamp}${this.format.fileExtension}`,
-      frames: this.next, fps: this.fps, seconds: this.next / this.fps,
+      frames: this.next, fps: this.fps, seconds: this.next / this.fps, sound: this.sound,
     };
   }
 }

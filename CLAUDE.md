@@ -115,6 +115,9 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
   was not face-locked, for a person to look through (the judging detector cannot see a profile either).
 - `tests/export.mjs <video> <out file>`: exports and saves. Check the result with ffprobe (frames in = frames out).
 - `tests/camera.mjs <camera.y4m> <out>`: live path with Chromium's fake camera, mirror, record.
+- `tests/record.mjs <video> <out file> [seconds]`: plays a video file and records it with the record key. Check the
+  file with ffprobe (an audio stream as long as the video) and ffmpeg's `volumedetect` (not silence). `SOUND=off`
+  turns `keep sound` off first: no audio stream then.
 - `tests/ui.mjs <video> <glb> <out>`: import a `.glb`, fit by points, right-click slider reset, phone width.
 - `tests/smoke.mjs`, `tests/make-test-glb.mjs`: pictures of the page; a small model with three shape keys.
 - `tests/people.mjs <video> <out> [fps] [every] [max] [head|body]`: on a clip with one person, counts the people
@@ -147,7 +150,13 @@ Works (checked in headless Chromium, software rendering, on public sample footag
 - Export: H.264 MP4, constant frame rate, frames in = frames out, sound carried over. (Until 0.6.0 a video at 30
   frames a second came out at 29.97, one frame short every 33 seconds: `steadyRate` took the first standard rate
   within one percent, not the nearest. The owner's reel: 186 frames in, 186 out, was 185.)
-- Record: H.264 MP4 at a constant 30 frames a second.
+- Record: H.264 MP4 at a constant 30 frames a second. With `keep sound` on, a playing video file is recorded with
+  its sound (0.6.2, the owner: "the sound didnt stay in recording, even though i selected it"): the sound track
+  as long as the picture (8.6 s for 8.6 s), the reel's speech in it at normal speed, a second recording and
+  another file too, none with `keep sound` off or from a camera. Picture against sound, measured on a recording
+  of the bare picture: each new picture lands within 21 ms before to 90 ms after its sound. (Here the encoder
+  manages about four pictures a second, so in between the picture stands still; lip sync at full speed has not
+  been seen.) Opus sound here (no AAC encoder in this Chromium); a Mac should give AAC.
 - `.glb` import with ARKit shape keys, fit by points, fit sliders and reset, light and dark, phone width.
 - Living Satyr (0.5.1, the owner's picture, approved from mockups): tentacles swing, writhe and glow, lips follow
   the words (checked on a talking clip side by side); no face pixels shown across 144 frames of head turns with it
@@ -186,9 +195,10 @@ Known limits:
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
-- Record has no sound, also with `keep sound` on (the key is for export; it sits next to `record`, which may be
-  what the owner meant by "the sound didnt stay in recording"). Export holds the whole output in memory, so very
-  long videos may not fit; with two files the first is handed over before the second is made.
+- A camera recording has no sound: the microphone is never asked for. Export holds the whole output in memory,
+  so very long videos may not fit; with two files the first is handed over before the second is made.
+- On a computer with no graphics card, stopping a recording can take minutes: every picture still waiting is
+  encoded first (here about one and a half a second while the camera keeps running).
 - The Iridescent and Living Satyrs are made in code from the character sheet: stand-ins until the sculpt exists as
   a `.glb`. The living tentacles can be hung on any mask (`tentacles.js`); on an imported head they are not yet.
 
@@ -200,6 +210,9 @@ Unverified:
   own recordings from the live site (camera, Mac) showed the head-only cover was not enough in profile: that is
   what the segmenter cover is for. It has not been seen on a real camera yet.
 - VRM and Ready Player Me files: bone naming is handled, but only Mixamo rigs have been run.
+- Recording with sound outside headless Chromium: Safari has no `MediaStreamTrackProcessor` (Mediabunny then
+  reads the sound through a script processor) and may have no audio encoder, in which case the recording is
+  made without sound and the note says so.
 
 ## Gotchas
 
@@ -318,5 +331,17 @@ Unverified:
   nearest rate. A glow is added light, so on a
   key colour it should leave a halo an editor will not key cleanly (not tried). `screenHint` warns when a
   colourable mask is within 55 degrees of hue of the screen.
+
+- Sound in a recording (`soundGraph`, `applySound` in `main.js`). The video element's sound is taken through Web
+  Audio (`createMediaElementSource`): a tap for the recorder, a gain for the speakers. A browser allows one such
+  source per element and it is for good, so it is made on the first recording that needs it and kept. A muted
+  element sends silence into the graph, so while a recording with sound runs the element is unmuted and the
+  `sound` key turns the speakers' gain instead; at any other time the key mutes the element as before.
+- `LiveRecorder` and sound. (1) `stop()` pauses the sound first: the pictures still waiting on the encoder can
+  take seconds, and what was heard meanwhile was being added to the end of the file (20 s of sound on a 7 s
+  recording). (2) With sound the clock starts at `output.start()`, where Mediabunny's sound clock starts, not at
+  the first picture. (3) The recorder draws each finished picture onto its own canvas, the tape, and the encoder
+  reads that: a slot that had to wait is given the picture that was showing at its moment. Until 0.6.2 it was
+  given the next one, so on a slow computer a picture was in the file up to a second before its sound.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).
