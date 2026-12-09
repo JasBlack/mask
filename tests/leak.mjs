@@ -9,6 +9,7 @@
 //
 // stride > 1 skips source frames, as a slow computer would: harder tracking, same promise.
 // EVERY=10 in the environment also saves a picture of every tenth frame, whatever its state.
+// A saved picture of a frame that showed real face has the shown pixels in green and the judge's outline in white.
 // FACE=cut|drawn|none sets the Scribble's eyes and mouth (cut shows the wearer's own, so it is expected to fail), and
 // COVER=off runs with no cover under the mask, to check a mask that is meant to hide the face by itself.
 // Needs "npm run build" and "npm run preview" (port 5421).
@@ -56,6 +57,7 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
     stage.render(tracks, stride / fps);
     const real = truth.face.detect(stage.frame).faceLandmarks;
     let worst = 0;
+    const marks = []; // where real face was shown, for the saved picture
     for (const lm of real) {
       const pts = FACE_OVAL.map((k) => [lm[k].x * w, lm[k].y * h]);
       const x0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0])))), x1 = Math.min(w, Math.ceil(Math.max(...pts.map((p) => p[0]))));
@@ -72,10 +74,11 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
           if (!stage.octx.isPointInPath(path, x + 0.5, y + 0.5)) continue;
           inside++;
           const o = ((y - y0) * (x1 - x0) + (x - x0)) * 4;
-          if (Math.abs(a[o] - b[o]) + Math.abs(a[o + 1] - b[o + 1]) + Math.abs(a[o + 2] - b[o + 2]) < 6) same++;
+          if (Math.abs(a[o] - b[o]) + Math.abs(a[o + 1] - b[o + 1]) + Math.abs(a[o + 2] - b[o + 2]) < 6) { same++; marks.push(x, y); }
         }
       }
       if (inside) worst = Math.max(worst, same / inside);
+      marks.outlines = [...(marks.outlines ?? []), pts];
     }
     const states = tracks.map((t) => t.state);
     frames.push({ i, states, real: real.length, shown: worst, hidden: stage.report.hidden });
@@ -83,7 +86,19 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
     const odd = worst > 0.002 || states.some((s) => s !== 'face') || (real.length === 0 && states.length === 0);
     if (shots.length < 90 && ((worst > 0.002) || (odd && n - lastShot >= 4) || (every && n % every === 0))) {
       lastShot = n;
-      shots.push({ i, states: states.join('+') || 'none', shown: worst, url: stage.out.toDataURL('image/jpeg', 0.8) });
+      let picture = stage.out;
+      if (worst > 0.002) {
+        // a frame that showed real face: the pixels that were shown in green, the judge's face outline in white
+        picture = document.createElement('canvas');
+        picture.width = w; picture.height = h;
+        const g = picture.getContext('2d');
+        g.drawImage(stage.out, 0, 0);
+        g.fillStyle = '#00ff00';
+        for (let k = 0; k < marks.length; k += 2) g.fillRect(marks[k], marks[k + 1], 1, 1);
+        g.strokeStyle = '#ffffff'; g.lineWidth = 1;
+        for (const pts of marks.outlines ?? []) { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); }
+      }
+      shots.push({ i, states: states.join('+') || 'none', shown: worst, url: picture.toDataURL('image/jpeg', 0.8) });
     }
   }
   return { frames, shots, w, h, total };

@@ -23,7 +23,11 @@ On the left:
   eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`.
 - **Scene.** `camera` keeps the real picture, with the character over you. `stage` puts the character in a
   simulated place (`void`, `studio`, `dusk`), and nothing of the real picture is shown. Drop a 360 picture (2:1)
-  on the page to stand in that instead.
+  on the page to stand in that instead. `layer` shows only the character, exactly where it sits in the picture,
+  on a flat `green`, `blue` or `pink`: export that, lay it over your original video in an editor and key the
+  colour out. The layer has one frame for each frame of the original and no sound. With the scribble's eyes and
+  mouth `cut out`, the holes are left empty, so your own show through. A layer hides nothing by itself: where
+  the mask loses your head, the original shows your face.
 - **Cover.** What hides the real person under the character: `pixels`, `erase`, `paint`, `blur` or `none`. It
   covers all of a head: hair, beard, a bald scalp, ears, the back of the head in profile. In whole-body mode it
   covers the whole person. `erase` paints in the place as it looks with nobody there, learned as the video runs,
@@ -32,7 +36,7 @@ On the left:
   unless you pick one: your hair and neck stay in the picture.
 - **Save.** `export video` writes the file again with the character on every frame and carries the sound over
   (turn `keep sound` off if your voice matters). `record` saves the picture as you see it, without sound. Both
-  write MP4 (H.264) at a constant frame rate.
+  write MP4 (H.264) at a constant frame rate, the same as the video that went in.
 
 On the right:
 
@@ -50,7 +54,7 @@ The lights by the title: `live` is a source running; `lock` is green while the f
 the mask is following the head from the body (in profile, or turned away); `rec` is recording. The green line
 under the picture says the same in words.
 
-Keys: `Space` pause, `E` export, `R` record, `B` whole body, `V` stage, `M` mirror, `F` full screen. `guide` in
+Keys: `Space` pause, `E` export, `R` record, `B` whole body, `V` stage, then layer, `M` mirror, `F` full screen. `guide` in
 the top bar is the short version of this section; the key beside it switches light and dark.
 
 ## Two tracking engines
@@ -177,8 +181,10 @@ to look for how a mask is driven by expression.
   strokes, a hand's zigzag with turns that poke out past the edge, and loops going round and round. It is one
   drawing per head, nudged eight times a second like hand-drawn animation. The eyes and the mouth are `cut out`
   (holes with a drawn rim, placed on your own eyes and mouth from the face points of that very frame; they close
-  whenever your face cannot be read, so nothing is ever shown by guesswork), `drawn` (eyes that blink and look
-  where yours do, brows, a mouth that opens and smiles with yours) or left out. **Cut out shows your real eyes and
+  whenever your face cannot be read, so nothing is ever shown by guesswork; the mouth's hole keeps the size of your
+  mouth at its widest for a moment, so it does not pump with every word), `drawn` (eyes that blink and look
+  where yours do, brows, and a mouth drawn from the outline of your own lips in that frame, made larger: it opens,
+  closes and rounds with the words, with teeth and a tongue when it is wide) or left out. **Cut out shows your real eyes and
   mouth**: people who know you may recognise you by them. Drawn and none show nothing of the face.
 - **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.

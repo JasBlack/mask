@@ -30,8 +30,13 @@ const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const STANDARD_RATES = [12, 15, 24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
 function steadyRate(measured) {
   if (!(measured > 0)) return 30;
-  for (const r of STANDARD_RATES) if (Math.abs(measured - r) / r < 0.01) return r;
-  return Math.round(measured * 100) / 100;
+  // the nearest one, not the first within reach: 30 and 30000/1001 are a tenth of a percent apart, and a file at 30
+  // written at 29.97 loses a frame every 33 seconds (and a layer made from it no longer matches its original)
+  let best = null;
+  for (const r of STANDARD_RATES) {
+    if (Math.abs(measured - r) / r < 0.01 && (best == null || Math.abs(measured - r) < Math.abs(measured - best))) best = r;
+  }
+  return best ?? Math.round(measured * 100) / 100;
 }
 const pause = () => new Promise((r) => setTimeout(r, 0));
 
@@ -41,12 +46,14 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
  *   tracker: import('../tracking/headTracker.js').HeadTracker,
  *   stage: import('../render/stage.js').Stage,
  *   keepAudio?: boolean,
+ *   layer?: boolean,   the picture is a layer for an editor (the character alone on a flat colour): named so, no sound
  *   onProgress?: (fraction: number, frames: number) => void,
  *   signal?: AbortSignal,
  * }} o
  * @returns {Promise<{ blob: Blob, filename: string, frames: number, hadAudio: boolean, audioKept: boolean, codec: string, log: object[] }>}
  */
-export async function exportFile(file, { tracker, stage, keepAudio = true, onProgress, signal }) {
+export async function exportFile(file, { tracker, stage, keepAudio = true, layer = false, onProgress, signal }) {
+  if (layer) keepAudio = false; // the original it is laid over has the sound: a second copy would double it
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const video = await input.getPrimaryVideoTrack();
   if (!video) throw new Error('No video track found in this file.');
@@ -111,7 +118,7 @@ export async function exportFile(file, { tracker, stage, keepAudio = true, onPro
   const stem = file.name.replace(/\.[^.]+$/, '') || 'video';
   return {
     blob: new Blob([output.target.buffer], { type: format.mimeType }),
-    filename: `${stem}-masked${format.fileExtension}`,
+    filename: `${stem}-${layer ? 'layer' : 'masked'}${format.fileExtension}`,
     frames, frameRate, hadAudio, audioKept, codec, log,
   };
 }

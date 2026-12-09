@@ -34,7 +34,7 @@ const els = {
   margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), enginePick: $('engine-pick'), look: $('look'), glow: $('glow'), glowVal: $('glow-val'),
   scrubrow: $('scrubrow'), scrub: $('scrub'), time: $('time'), duration: $('duration'), sound: $('sound'),
   pins: $('pins'), fitbar: $('fitbar'), fitApply: $('fit-apply'), fitCancel: $('fit-cancel'),
-  character: $('character'), scene: $('scene'), stageLook: $('stage-look'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
+  character: $('character'), scene: $('scene'), stageLook: $('stage-look'), keyColour: $('key-colour'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
   skyRow: $('sky-row'), skyOpen: $('sky-open'), skyClear: $('sky-clear'), skyInput: $('sky-input'),
   build: $('build'), buildVal: $('build-val'), bodyHint: $('body-hint'),
   maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'), maskFace: $('mask-face'), maskFaceSeg: $('mask-face-seg'),
@@ -56,7 +56,7 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off',
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green',
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, satyr, helm, bag];
@@ -217,16 +217,19 @@ function syncBody() {
   if (tracker) {
     tracker.wantBody = whole;
     // the segmenter only matters while something real is being covered
-    tracker.wantSegments = stage.settings.scene !== 'stage' && stage.settings.underlay !== 'off';
+    tracker.wantSegments = stage.settings.scene === 'camera' && stage.settings.underlay !== 'off';
   }
   setSeg(els.character, whole ? 'body' : 'head');
   for (const b of els.character.querySelectorAll('button')) b.disabled = rig && b.dataset.value === 'head';
-  const staged = stage.settings.scene === 'stage';
+  const staged = stage.settings.scene === 'stage', screen = stage.settings.scene === 'layer';
   els.stageLook.hidden = els.skyRow.hidden = !staged;
+  els.keyColour.hidden = !screen;
   els.sceneHint.textContent = staged
     ? 'a simulated place: nothing of the real picture is shown. drop a 360 picture (2:1) to stand in it'
-    : 'the character over the person, in the real picture';
+    : screen ? screenHint()
+      : 'the character over the person, in the real picture';
   els.coverHint.textContent = staged ? 'on a stage nothing of the real picture is shown, so there is nothing to cover'
+    : screen ? 'on a screen nothing of the real picture is shown, so there is nothing to cover'
     : whole ? 'the whole person is hidden under the figure too, so a gap never shows them. erase needs a camera that stays put'
       : currentMask().flat ? 'the scribble hides the face by itself. a cover hides the rest of the head under it as well'
         : 'the face is hidden under the mask too, so a gap never shows skin';
@@ -237,6 +240,36 @@ function syncBody() {
 
 function setCharacter(v) { stage.settings.character = v; savePref('character', v); syncBody(); }
 function setScene(v) { stage.settings.scene = v; setSeg(els.scene, v); savePref('scene', v); syncBody(); }
+/** The flat colours a character can be put on, to be keyed out in an editor. */
+const SCREENS = { green: '#00ff00', blue: '#0000ff', pink: '#ff00ff' };
+function setKeyColour(name, { save = true } = {}) {
+  const key = SCREENS[name] ? name : 'green';
+  stage.settings.keyColor = SCREENS[key];
+  setSeg(els.keyColour, key);
+  if (save) savePref('keyColor', key);
+  syncBody();
+}
+/** The hue of a colour, 0 to 360, and how much colour it has (0: a grey). */
+function hueOf(hex) {
+  const n = parseInt(String(hex).slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (!(d > 0)) return { hue: 0, chroma: 0 };
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { hue: (h * 60 + 360) % 360, chroma: d };
+}
+/** What the screen is for, and a warning when the mask's own colour would be keyed out with it. */
+function screenHint() {
+  const name = Object.keys(SCREENS).find((k) => SCREENS[k] === stage.settings.keyColor) ?? 'green';
+  const m = currentMask();
+  let clash = false;
+  if (m.colorable) {
+    const a = hueOf(stage.settings.maskColor), b = hueOf(stage.settings.keyColor);
+    const apart = Math.abs(((a.hue - b.hue + 540) % 360) - 180);
+    clash = a.chroma > 0.25 && apart < 55;
+  }
+  return clash ? `the ${m.name.toLowerCase()} is close to ${name} and would be keyed out with the screen: pick another screen colour`
+    : `only the character, on ${name}. export it, lay it over your original video in an editor and key the ${name} out${m.faces && stage.settings.maskFace === 'cut' ? ': your own eyes and mouth show through the holes' : ''}`;
+}
 
 async function removeMask(m) {
   masks.splice(masks.indexOf(m), 1);
@@ -285,7 +318,7 @@ function describe() {
         : body ? 'following the head from the body'
           : t.length > 1 ? `${t.length} faces locked` : 'face locked';
     const whole = tracker?.wantBody ? (t.some((x) => x.body) ? ' · body followed' : ' · looking for the body') : '';
-    const where = stage.settings.scene === 'stage' ? ' · on stage' : '';
+    const where = stage.settings.scene === 'stage' ? ' · on stage' : stage.settings.scene === 'layer' ? ' · layer only' : '';
     text = `${what}${whole}${where} · ${state.fps.toFixed(0)} fps · ${stage.w} × ${stage.h}`;
   }
   els.status.textContent = text;
@@ -592,9 +625,11 @@ async function runExport() {
   for (const k of [...exportKeys, ...recordKeys]) k.disabled = true;
   describe();
   const started = performance.now();
+  // the character alone on a flat colour: a layer for an editor, not a masked video
+  const layer = stage.settings.scene === 'layer';
   try {
     const res = await exportFile(state.file, {
-      tracker, stage, keepAudio: pressed(els.keepAudio), signal: exportAbort.signal,
+      tracker, stage, keepAudio: pressed(els.keepAudio), layer, signal: exportAbort.signal,
       onProgress: (p, frames) => {
         els.meterFill.style.width = `${(p * 100).toFixed(1)}%`;
         state.exportText = `exporting ${Math.round(p * 100)}% · ${frames} frames`;
@@ -606,11 +641,17 @@ async function runExport() {
     const body = res.log.filter((f) => f.states.includes(BODY)).length;
     const secs = ((performance.now() - started) / 1000).toFixed(0);
     toast(`saved ${res.filename}`);
-    els.saveNote.textContent = `saved ${res.filename}: ${res.frames} frames in ${secs} s, each masked before it was written.`
-      + (body ? ` on ${body} the face could not be read and the mask followed the head from the body.` : '')
-      + (held ? ` on ${held} a head was lost and the whole picture was hidden.` : '')
-      + (pressed(els.keepAudio) && res.hadAudio && !res.audioKept ? ' the sound could not be carried into this file.' : '')
-      + ' watch it through before you publish it';
+    const lost = res.log.filter((f) => f.states.includes(HOLD)).length;
+    els.saveNote.textContent = layer
+      ? `saved ${res.filename}: ${res.frames} frames in ${secs} s, one for each frame of the original, without sound.`
+        + (body ? ` on ${body} the face could not be read and the mask followed the head from the body.` : '')
+        + (lost ? ` on ${lost} a head was lost: the mask stays where it last was, and the face may show in the original.` : '')
+        + ' this layer hides nothing by itself. watch the finished video through before you publish it'
+      : `saved ${res.filename}: ${res.frames} frames in ${secs} s, each masked before it was written.`
+        + (body ? ` on ${body} the face could not be read and the mask followed the head from the body.` : '')
+        + (held ? ` on ${held} a head was lost and the whole picture was hidden.` : '')
+        + (pressed(els.keepAudio) && res.hadAudio && !res.audioKept ? ' the sound could not be carried into this file.' : '')
+        + ' watch it through before you publish it';
     window.__lastExport = res;
   } catch (err) {
     const cancelled = exportAbort.signal.aborted;
@@ -768,6 +809,7 @@ els.guideClose.addEventListener('click', () => showGuide(false));
 bindSeg(els.underlay, (v) => { stage.settings.underlay = v; savePref(underlayKey(), v); syncBody(); });
 bindSeg(els.character, setCharacter);
 bindSeg(els.scene, setScene);
+bindSeg(els.keyColour, (v) => setKeyColour(v));
 bindSeg(els.stageLook, (v) => { stage.scenery.set(v); savePref('stageLook', v); redraw(); });
 bindSeg(els.enginePick, useEngine);
 els.build.addEventListener('input', () => {
@@ -823,6 +865,7 @@ function setMaskColor(color, { save = true } = {}) {
   // its picture in the list is in the colour
   for (const m of masks) if (m.colorable) m.thumb = null;
   renderMaskList();
+  if (stage.settings.scene === 'layer') els.sceneHint.textContent = screenHint();
   redraw();
 }
 for (const b of els.maskColour.querySelectorAll('button.swatch')) {
@@ -838,6 +881,7 @@ function setMaskFace(face, { save = true } = {}) {
   for (const m of masks) if (m.faces) m.thumb = null;
   renderMaskList();
   if (currentMask().flat) els.maskHint.textContent = flatHint();
+  if (stage.settings.scene === 'layer') els.sceneHint.textContent = screenHint();
   redraw();
 }
 bindSeg(els.maskFaceSeg, (v) => setMaskFace(v));
@@ -912,7 +956,7 @@ window.addEventListener('keydown', (e) => {
   else if (key === 'r') toggleRecord();
   else if (key === 'm') { if (state.kind) setMirror(!stage.settings.mirror); }
   else if (key === 'b') { if (currentMask().kind !== 'rig') setCharacter(stage.settings.character === 'body' ? 'head' : 'body'); }
-  else if (key === 'v') setScene(stage.settings.scene === 'stage' ? 'camera' : 'stage');
+  else if (key === 'v') setScene({ camera: 'stage', stage: 'layer' }[stage.settings.scene] ?? 'camera');
   else if (key === 'f') document.querySelector('[data-action=fullscreen]').click();
   else if (key === 'escape') { if (state.calibrating) endCalibration(false); else showGuide(false); }
 });
@@ -956,6 +1000,7 @@ async function init() {
   });
   stage.scenery.set(prefs.stageLook);
   setSeg(els.scene, prefs.scene);
+  setKeyColour(prefs.keyColor, { save: false });
   setSeg(els.stageLook, prefs.stageLook);
   els.build.value = prefs.build;
   paintRange(els.build);
@@ -1004,7 +1049,7 @@ async function init() {
   describe();
   // for the test scripts and for poking at from the console
   window.__mask = {
-    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, startCalibration, endCalibration, pinAt,
+    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setScene, setKeyColour, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)

@@ -1,6 +1,7 @@
 // Exports a video through the app and saves the result, to check that every source frame comes out the other end.
 //   node tests/export.mjs <video> <output file> [mask id]
-// FACE=cut|drawn|none and COLOR=#rrggbb in the environment set the Scribble's eyes and mouth and its colour.
+// FACE=cut|drawn|none and COLOR=#rrggbb in the environment set the Scribble's eyes and mouth and its colour;
+// SCENE=camera|stage|layer the scene (layer: the character alone on a flat colour), SCREEN=green|blue|pink its colour.
 // Needs "npm run build" and "npm run preview" (port 5421).
 import { createRequire } from 'node:module';
 import { writeFile } from 'node:fs/promises';
@@ -18,6 +19,8 @@ if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__m
 await page.evaluate((id) => window.__mask.selectMask(id), mask);
 if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
 if (process.env.COLOR) await page.evaluate((c) => window.__mask.setMaskColor(c), process.env.COLOR);
+if (process.env.SCENE) await page.evaluate((v) => window.__mask.setScene(v), process.env.SCENE);
+if (process.env.SCREEN) await page.evaluate((v) => window.__mask.setKeyColour(v), process.env.SCREEN);
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
 const download = page.waitForEvent('download', { timeout: 1500000 });

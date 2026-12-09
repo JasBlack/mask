@@ -67,7 +67,9 @@ export class Stage {
 
     this.settings = {
       character: 'head', // 'head': a mask on the head. 'body': a whole figure, head to foot
-      scene: 'camera', // 'camera': over the real picture. 'stage': in a simulated place, nothing real shown
+      scene: 'camera', // 'camera': over the real picture. 'stage': in a simulated place, nothing real shown.
+      // 'layer': the character alone, where it is in the picture, on a flat colour to key out in an editor
+      keyColor: '#00ff00',
       build: 1, // how thick the figure is
       underlay: 'pixelate', // 'pixelate' | 'solid' | 'blur' | 'erase' | 'off'
       underlayColor: '#0b0b0c',
@@ -247,7 +249,7 @@ export class Stage {
       slot.root.matrix.compose(t.pos, t.quat, _s.setScalar(t.scale));
       slot.root.matrixWorldNeedsUpdate = true;
       slot.fit.visible = settings.showMask && !rig;
-      slot.guide.visible = settings.showGuide && !staged;
+      slot.guide.visible = settings.showGuide && settings.scene === 'camera';
       // how fast the head is turning, in its own axes: the masks use it for follow-through
       if (slot.lastQuat && dt > 0) {
         _q.copy(_qPrev.copy(slot.lastQuat).invert()).multiply(t.quat);
@@ -319,6 +321,18 @@ export class Stage {
       this.report.hidden = false;
       return;
     }
+    if (settings.scene === 'layer') {
+      // only the character, where it is in the picture, on a flat colour: laid over the original video in an editor
+      // and the colour keyed out, it lands on the person. Holes cut in a flat mask stay empty, so the original shows
+      octx.fillStyle = settings.keyColor;
+      octx.fillRect(0, 0, w, h);
+      octx.drawImage(this.gl, 0, 0, w, h);
+      this._shine(camera);
+      this._flat(camera, tracks, dt, { open: true });
+      octx.restore();
+      this.report.hidden = false;
+      return;
+    }
     // over the camera's picture: the frame, then the cover over each person, then what was drawn in 3D
     const look = LOOKS[settings.look] ?? 'none';
     if (look !== 'none') octx.filter = look;
@@ -378,7 +392,8 @@ export class Stage {
    * A mask drawn flat over the picture (the Scribble): over the outline of the mask's own shapes (the face) as the
    * head is turned and where the fit puts it, seen through the camera the picture was drawn with. The mask is told
    * where the wearer's eyes and mouth are, and is handed the real picture for the holes it may cut for them.
-   * @param {{ picture: CanvasImageSource, filter: string } | null} real null where the real picture is not shown
+   * @param {{ picture?: CanvasImageSource, filter?: string, open?: boolean } | null} real null where the real picture is
+   *   not shown and cannot be laid under later (a stage); `open` for holes left empty (the layer on a flat colour)
    */
   _flat(camera, tracks, dt, real) {
     const def = this.maskDef;
@@ -418,13 +433,15 @@ export class Stage {
       if (pts.length < 3) continue;
       // holes sit on the real eyes (the head as tracked, this frame's own points); a drawn face goes with the mask
       const exact = face === 'cut';
-      const features = face !== 'none' && def.features ? def.features(track, viewOf(exact ? slot.root.matrixWorld : m), { w, h, exact }) : null;
+      const features = face !== 'none' && def.features
+        ? def.features(track, viewOf(exact ? slot.root.matrixWorld : m), { w, h, exact, head: viewOf(slot.root.matrixWorld), memory: (slot.flat ??= {}), dt })
+        : null;
       // holes open while the face is read, and close when it is not: no guessing where the eyes are
       const want = exact && features?.exact ? 1 : 0;
       slot.holes = dt > 0 ? (slot.holes ?? want) + (want - (slot.holes ?? want)) * (1 - Math.exp(-dt / 0.09)) : slot.holes ?? want;
       def.draw(this.octx, hull(pts), {
         time: this.time, color: settings.maskColor, seed: typeof id === 'number' ? id : 0,
-        face, features, amount: slot.holes, picture: real?.picture ?? null, filter: real?.filter ?? 'none',
+        face, features, amount: slot.holes, picture: real?.picture ?? null, filter: real?.filter ?? 'none', open: !!real?.open,
       });
     }
   }

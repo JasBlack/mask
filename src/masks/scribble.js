@@ -19,8 +19,10 @@ const TAU = Math.PI * 2;
 const BOIL = 8; // nudges per second
 
 /** The face, forehead to chin and a little past each ear, as an ellipsoid in head space (cm): the outline is its
- *  silhouette, so it narrows as the head turns and still covers the face in profile. */
-export const FACE_SHAPE = { c: [0, 0.2, 0.5], r: [8.3, 11.1, 7.6] };
+ *  silhouette, so it narrows as the head turns and still covers the face in profile. It reaches back to the ears
+ *  (z from -10.5) and under the chin: 3 cm less at the back left the cheek in front of the ear bare in profile, and
+ *  the tip of the chin showed with the head tipped back (leak test, turning clips). */
+export const FACE_SHAPE = { c: [0, -0.1, -1.0], r: [8.3, 11.6, 9.5] };
 
 // ---- colour
 function rgbOf(hex) {
@@ -127,9 +129,15 @@ const MESH = {
     { outer: 263, inner: 362, ring: [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466] },
   ],
   mouth: { a: 61, b: 291, top: 0, bottom: 17 },
+  // the opening between the lips: from the wearer's right corner along the lower lip to the left corner (the first
+  // `lower` points), and back along the upper lip
+  lips: { ring: [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191], lower: 11 },
 };
 // the same in the other engine's 133 points (its 68 face points start at 23)
-const F68 = { eyes: [[36, 39, 36, 41], [45, 42, 42, 47]], mouth: { a: 48, b: 54, top: 51, bottom: 57 } };
+const F68 = {
+  eyes: [[36, 39, 36, 41], [45, 42, 42, 47]], mouth: { a: 48, b: 54, top: 51, bottom: 57 },
+  lips: { ring: [60, 67, 66, 65, 64, 63, 62, 61], lower: 5 },
+};
 // which way each part faces, in head space: turned away from the camera it is not drawn
 const NORMALS = { eyes: [[-0.34, 0, 0.94], [0.34, 0, 0.94]], mouth: [0, -0.12, 0.99] };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -141,10 +149,15 @@ const len = (v) => Math.hypot(v[0], v[1]);
  * @param {object} track the tracked head (landmarks, blend, state)
  * @param {{ project: (x: number, y: number, z: number) => [number, number] | null, facing: (n: number[]) => number }} view
  *   head space (cm) into the picture, and how squarely a direction in head space faces the camera (1: straight at it)
- * @param {{ w: number, h: number, exact: boolean }} o exact: from this frame's own face points, for holes that must
- *   sit on the real eyes; otherwise from the head's pose (steadier, and there when the face cannot be read)
+ * @param {object} o
+ * @param {boolean} o.exact from this frame's own face points, for holes that must sit on the real eyes; otherwise
+ *   from the head's pose (steadier, and there when the face cannot be read)
+ * @param {typeof view} [o.head] the head as tracked, where `view` is the mask as fitted: what the real lips are
+ *   doing is read there and carried onto the mask
+ * @param {object} [o.memory] kept for this head between frames (how far the mouth hole has been opened)
+ * @param {number} [o.dt] seconds since the last frame
  */
-export function faceFeatures(track, view, { w, h, exact }) {
+export function faceFeatures(track, view, { w, h, exact, head = null, memory = null, dt = 0 }) {
   const o = view.project(0, 0, 4), px = view.project(3, 0, 4), py = view.project(0, 3, 4);
   if (!o || !px || !py) return null;
   let ex = sub(px, o), up = sub(py, o);
@@ -160,18 +173,18 @@ export function faceFeatures(track, view, { w, h, exact }) {
 
   // this frame's own points, when the face is read
   let pt = null, sets = null;
-  if (exact && track?.landmarks) { pt = (i) => [track.landmarks[i].x * w, track.landmarks[i].y * h]; sets = MESH; }
-  else if (exact && track?.points && track.state === 'face') {
+  if (track?.landmarks) { pt = (i) => [track.landmarks[i].x * w, track.landmarks[i].y * h]; sets = MESH; }
+  else if (track?.points && track.state === 'face') {
     const { kp, sc } = track.points;
     let ok = true;
-    for (let i = 23 + 36; i < 23 + 60; i++) if (sc[i] < 0.3) { ok = false; break; }
+    for (let i = 23 + 36; i < 23 + 68; i++) if (sc[i] < 0.3) { ok = false; break; }
     if (ok) {
       pt = (i) => [kp[(23 + i) * 3], kp[(23 + i) * 3 + 1]];
       const ring = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-      sets = { eyes: F68.eyes.map(([outer, inner, a, b]) => ({ outer, inner, ring: ring(a, b) })), mouth: F68.mouth };
+      sets = { eyes: F68.eyes.map(([outer, inner, a, b]) => ({ outer, inner, ring: ring(a, b) })), mouth: F68.mouth, lips: F68.lips };
     }
   }
-  if (pt) {
+  if (exact && pt) {
     out.exact = true;
     sets.eyes.forEach((e, i) => {
       const v = vis(NORMALS.eyes[i]);
@@ -184,7 +197,18 @@ export function faceFeatures(track, view, { w, h, exact }) {
     const v = vis(NORMALS.mouth);
     if (v > 0) {
       const a = pt(sets.mouth.a), b = pt(sets.mouth.b), t = pt(sets.mouth.top), u = pt(sets.mouth.bottom);
-      const half = len(sub(a, b)) / 2, tall = len(sub(t, u)) / 2;
+      let half = len(sub(a, b)) / 2, tall = Math.max(len(sub(t, u)) / 2, half * 0.3);
+      // the hole is a hole, not a second pair of lips: it opens at once as far as the mouth does and closes slowly,
+      // so through a sentence it holds still and the mouth moves inside it
+      const cm = lx / 3; // pixels to a centimetre at the face
+      if (memory && cm > 1e-3) {
+        const ease = (key, to) => {
+          const was = memory[key] ?? to;
+          return (memory[key] = was + (to - was) * (dt > 0 ? 1 - Math.exp(-dt / (to > was ? 0.04 : 0.9)) : 0));
+        };
+        half = ease('mouthHalf', half / cm) * cm;
+        tall = ease('mouthTall', tall / cm) * cm;
+      }
       out.mouth = { c: [(a[0] + b[0] + t[0] + u[0]) / 4, (a[1] + b[1] + t[1] + u[1]) / 4], a: [ex[0] * half, ex[1] * half], b: [-up[0] * tall, -up[1] * tall], vis: v };
     }
   } else if (!exact) {
@@ -197,6 +221,17 @@ export function faceFeatures(track, view, { w, h, exact }) {
     out.eyes[0] = oval(CANON.rightEye, 1.55, 0.85, NORMALS.eyes[0]);
     out.eyes[1] = oval(CANON.leftEye, 1.55, 0.85, NORMALS.eyes[1]);
     out.mouth = oval(CANON.mouth, 3.3, 0.9, NORMALS.mouth);
+    // the wearer's own lips, this frame's, carried onto the mask: the drawn mouth makes the shapes of the words
+    if (pt && out.mouth && head) {
+      const m = CANON.mouth, at = head.project(m[0], m[1], m[2]), across = head.project(m[0] + 3.3, m[1], m[2]);
+      if (at && across) {
+        const real = len(sub(across, at)), k = real > 1 ? len(out.mouth.a) / real : 1;
+        out.mouth.lips = {
+          ring: sets.lips.ring.map((i) => { const p = pt(i); return [out.mouth.c[0] + (p[0] - at[0]) * k, out.mouth.c[1] + (p[1] - at[1]) * k]; }),
+          lower: sets.lips.lower,
+        };
+      }
+    }
   }
   // what they are doing (the wearer's left is +x here: on the right of an unmirrored picture)
   const side = ['Right', 'Left'];
@@ -271,8 +306,10 @@ function atLeast(f, least) {
  * @param {number} [o.amount] 0..1: how far the holes are open (they close while the face cannot be read)
  * @param {CanvasImageSource} [o.picture] the real picture, to show through the holes
  * @param {string} [o.filter] the canvas filter the picture is shown with
+ * @param {boolean} [o.open] holes with nothing put in them: what is behind the scribble shows (a layer to lay over
+ *   the real video elsewhere)
  */
-export function drawScribble(ctx, outline, { time = 0, color = '#ff4d6d', seed = 0, face = 'none', features = null, amount = 1, picture = null, filter = 'none' } = {}) {
+export function drawScribble(ctx, outline, { time = 0, color = '#ff4d6d', seed = 0, face = 'none', features = null, amount = 1, picture = null, filter = 'none', open = false } = {}) {
   if (!outline || outline.length < 3) return;
   // the middle of the outline, and how far it reaches in every direction
   let cx = 0, cy = 0, area = 0;
@@ -341,8 +378,8 @@ export function drawScribble(ctx, outline, { time = 0, color = '#ff4d6d', seed =
     ctx.stroke();
   };
 
-  // the holes: only where the picture can be shown through them
-  const cut = face === 'cut' && features && picture && amount > 0.02;
+  // the holes: only where there is something to show through them
+  const cut = face === 'cut' && features && (picture || open) && amount > 0.02;
   const holes = [];
   if (cut) {
     features.eyes.forEach((e, i) => { if (e) holes.push({ f: scaled(e, 1.6 * amount * e.vis, 1.85 * amount * e.vis), ph: d.wob[i] }); });
@@ -378,14 +415,16 @@ export function drawScribble(ctx, outline, { time = 0, color = '#ff4d6d', seed =
   if (holes.length) {
     ctx.restore();
     // the wearer's own eyes and mouth, through the holes
-    ctx.save();
-    ctx.beginPath();
-    for (const hole of holes) ovalPath(ctx, hole.f, 1, hole.ph, j);
-    ctx.clip();
-    ctx.filter = filter;
-    ctx.drawImage(picture, 0, 0);
-    ctx.filter = 'none';
-    ctx.restore();
+    if (picture) {
+      ctx.save();
+      ctx.beginPath();
+      for (const hole of holes) ovalPath(ctx, hole.f, 1, hole.ph, j);
+      ctx.clip();
+      ctx.filter = filter;
+      ctx.drawImage(picture, 0, 0);
+      ctx.filter = 'none';
+      ctx.restore();
+    }
     // the pen has been round each hole: a rim in the dark of the ink, then in the colour
     for (const hole of holes) {
       ctx.strokeStyle = ground;
@@ -457,6 +496,8 @@ function drawFace(ctx, features, { Rm, d, j, line }) {
 
   const m = features.mouth;
   if (!m) return;
+  if (m.lips) { drawLips(ctx, m, { lw, j, line }); return; }
+  // the face cannot be read (a profile, a hand over it): a mouth from what the expressions last said
   const open = Math.min(1, Math.max(0, (m.open ?? 0) * 1.25)), smile = Math.max(-1, Math.min(1, m.smile ?? 0)), pucker = Math.min(1, m.pucker ?? 0);
   const wide = (1.15 + 0.3 * Math.max(0, smile) - 0.5 * pucker) * m.vis;
   const f = scaled(m, wide, m.vis);
@@ -514,6 +555,71 @@ function drawFace(ctx, features, { Rm, d, j, line }) {
   ctx.stroke();
 }
 
+/**
+ * The mouth drawn from the wearer's own lips: the opening between them, larger than life and taller still, so it
+ * makes the shapes of the words as they are said. Shut, it is one line with the curve of the real mouth; open, it
+ * has teeth under the top lip, and wide open a tongue.
+ */
+function drawLips(ctx, m, { lw, j, line }) {
+  const { ring, lower } = m.lips;
+  const c0 = ring[0], c1 = ring[lower - 1];
+  const C = [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2];
+  let ax = sub(c1, c0);
+  const half = len(ax) / 2;
+  if (!(half > 0.5)) return;
+  ax = [ax[0] / (2 * half), ax[1] / (2 * half)]; // across the mouth, and square to it: down
+  const ay = [-ax[1], ax[0]];
+  const KX = 1.3 * m.vis, KY = 1.9 * m.vis;
+  const jit = () => (j() - 0.5) * lw * 0.2;
+  const P = ring.map((p) => {
+    const dx = p[0] - C[0], dy = p[1] - C[1], u = (dx * ax[0] + dy * ax[1]) * KX, v = (dx * ay[0] + dy * ay[1]) * KY;
+    return [C[0] + ax[0] * u + ay[0] * v + jit(), C[1] + ax[1] * u + ay[1] * v + jit()];
+  });
+  // the lower lip from one corner to the other, and the upper lip back again
+  const lo = P.slice(0, lower), hi = [...P.slice(lower - 1), P[0]];
+  const gap = len(sub(lo[(lo.length - 1) >> 1], hi[(hi.length - 1) >> 1]));
+  /** A smooth line through the points, from the first to the last. */
+  const through = (pts, move) => {
+    if (move) ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    ctx.lineTo(pts.at(-1)[0], pts.at(-1)[1]);
+  };
+  if (gap < lw * 0.75) { // shut: the line between the lips
+    const seam = lo.map((p, i) => { const q = hi[hi.length - 1 - i] ?? p; return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; });
+    ctx.strokeStyle = line;
+    ctx.lineWidth = lw * 1.15;
+    ctx.beginPath();
+    through(seam, true);
+    ctx.stroke();
+    return;
+  }
+  const shape = () => { ctx.beginPath(); through(lo, true); through(hi, false); ctx.closePath(); };
+  ctx.fillStyle = INK;
+  shape();
+  ctx.fill();
+  ctx.save();
+  shape();
+  ctx.clip();
+  // teeth along the top lip: more of them the wider the mouth is open
+  ctx.strokeStyle = PAPER;
+  ctx.lineWidth = Math.min(gap * 0.9, half * KX * 0.62);
+  ctx.beginPath();
+  through(hi, true);
+  ctx.stroke();
+  if (gap > half * KX * 0.75) { // and a tongue
+    const t = lo[(lo.length - 1) >> 1];
+    ctx.fillStyle = '#ff5c7a';
+    ctx.beginPath();
+    ctx.ellipse(t[0] - ay[0] * gap * 0.1, t[1] - ay[1] * gap * 0.1, half * KX * 0.55, gap * 0.34, Math.atan2(ax[1], ax[0]), 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = line === PAPER ? PAPER : INK;
+  ctx.lineWidth = lw;
+  shape();
+  ctx.stroke();
+}
+
 /** The list picture: a scribbled face in the colour, with the eyes and the mouth as they are set. */
 export function scribbleThumbnail(color, size = 176, face = 'drawn') {
   const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
@@ -526,10 +632,7 @@ export function scribbleThumbnail(color, size = 176, face = 'drawn') {
   const eye = (x) => ({ c: [s * x, s * 0.44], a: [s * 0.05, 0], b: [0, s * 0.028], vis: 1, open: 1, look: [0.25, 0.1], brow: 0.1 });
   const features = { ex: [1, 0], up: [0, -1], eyes: [eye(0.4), eye(0.6)], mouth: { c: [s * 0.5, s * 0.64], a: [s * 0.085, 0], b: [0, s * 0.026], vis: 1, open: 0.35, smile: 0.5, pucker: 0 } };
   // a hole in the list picture shows the tile behind it
-  const blank = Object.assign(document.createElement('canvas'), { width: size, height: size });
-  blank.getContext('2d').fillStyle = '#000';
-  blank.getContext('2d').fillRect(0, 0, size, size);
-  drawScribble(g, oval, { time: 0, color, face, features, picture: blank });
+  drawScribble(g, oval, { time: 0, color, face, features, open: true });
   return c.toDataURL('image/png');
 }
 
