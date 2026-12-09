@@ -157,13 +157,13 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   eyes and mouth by design, mirrored too, and through a cover. The drawn mouth is the wearer's own lip outline,
   enlarged (the owner: "the mouth movements could be better"; from the expressions alone it stayed a closed line
   through most speech).
+  Export frames in = frames out with sound (the rtmw3d engine too: 23 frames of the reel, holes on the eyes and
+  mouth from its 68 face points). The colour row and the `eyes and mouth` keys show only for it and are
+  remembered; it has its own choice of cover (`underlayFlat`, none by default); fit by points is off for it.
 - Layer (0.6.0, the owner: "export the scribble layer against greenscreen", "a layer that i can paste over the
   original"): scene `layer`, the character alone on green, blue or pink. Export of the reel: 186 frames at 30, as
   the original, no sound; keyed over the original with ffmpeg (`chromakey`, `overlay`) it lands on the head in
   every frame looked at, the real eyes and mouth in the holes. Works for the 3D masks too (seen, not keyed).
-  Export frames in = frames out with sound (the rtmw3d engine too: 23 frames of the reel, holes on the eyes and
-  mouth from its 68 face points). The colour row and the `eyes and mouth` keys show only for it and are
-  remembered; it has its own choice of cover (`underlayFlat`, none by default); fit by points is off for it.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -301,7 +301,7 @@ Unverified:
   glow and the flat masks with `open` holes (nothing drawn through them). `exportFile({ layer })` names the file
   `-layer` and leaves the sound out (the original it goes over has it). The layer only fits its original if the
   frames match one for one, which is why `steadyRate` must pick the nearest rate. A glow is added light, so on a
-  key colour it should leave a halo an editor will not key cleanly (not tried). `screenHint` warns when a colourable mask is within
-  55 degrees of hue of the screen.
+  key colour it should leave a halo an editor will not key cleanly (not tried). `screenHint` warns when a
+  colourable mask is within 55 degrees of hue of the screen.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).
