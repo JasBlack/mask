@@ -371,8 +371,19 @@ Unverified:
     beside the hand are still labelled face (`CONFUSED`). It asks every face point; asking one in six left under
     eight to ask, and every third frame fell back to the shape alone. Not believed (or no face points: profile,
     body, hold): the hand is drawn by its bones and palm, as wide as a hand is (`tight` in the report).
-  - The forearm's strip takes skin and clothes, not "other": that is a cap or glasses, and a piece of the cap was
-    shown. A neck is body skin too: within reach of the hand it is shown (seen under the chin on the test clip).
+  - The labels round off the gaps between fingers: to them a gap under about 1.5 cm is hand, and what is in the
+    gap is the face. So a finger is cut no wider than a finger is (`WIDTHS` plus `FINGER_EDGE`), whatever the
+    labels say. With a flat 1.4 cm round every bone the face showed in every gap (0.53% of the face outline on
+    average on the test clip, 0.37% after). A wider reach (2 cm) was worse on every count.
+  - Inside the outline of a face the hand crosses (`noFaces`), "background" is never shown: there it is a face the
+    labels missed or a sleeve they do not know. So the palm's fill and the forearm's strip are cut twice: by the
+    labels that name a hand or a thing on it (`worn`, `sleeve`) everywhere, and by the wider ones (`solid`, `arm`)
+    only outside the faces.
+  - The forearm's strip takes skin, clothes and (outside faces) background, not "other": that is a cap or glasses,
+    and a piece of the cap was shown. The test clip's pasted sleeve is background to the model; a real one should
+    be clothes (not seen). A neck is body skin too: within reach of the hand it is shown.
+  - What is still shown of the face: the cheek right beside the wrist where the labels bleed, and the bottoms of
+    finger gaps (`tests/hands.mjs` counts it: "inside the outline of the face").
   - A hand's distance comes from its size (`z`), a head's from the fit. A real hand before a selfie face is large:
     `BEHIND` compares the two as a ratio (1.6), an absolute margin in cm called every hand "behind".
   - MediaPipe's interactive segmenter (the "magic touch" v2 task, 30 MB) cuts a hand out beautifully from strokes

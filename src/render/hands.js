@@ -27,7 +27,10 @@ const KNUCKLES = [5, 9, 13, 17];
 // sizes on a real hand, in cm (the tracker says how many pixels a cm of each hand takes)
 const PALM_GROW = 0.5; // the palm's outline lies this far outside the joints round it
 const WRIST_HALF = 2.6; // half the width of a wrist
-const FINGER_REACH = 1.4; // how far from a finger's bones a pixel labelled skin still belongs to the hand
+/** How far outside a finger's own width a pixel labelled skin still belongs to it. Not more: the labels round off
+ *  the gaps between fingers (to them a gap under a centimetre and a half is hand), and what is in a gap is a face. */
+const FINGER_EDGE = 0.35;
+const FINGER_REACH = 1.4; // the widest a finger is taken to be, from its bone: what "beside the hand" starts after
 const PALM_REACH = 1.6; // the same, round the palm
 // the forearm's strip: half its width at the wrist and at its far end, and its length
 const ARM = { half: 3.3, wide: 4.6, long: 22 }; // where the labels can be believed
@@ -42,7 +45,7 @@ const AGREE = 0.3;
 /** Of the face that shows beside a hand, how much the segmenter may call body skin and still be believed there. */
 const CONFUSED = 0.12;
 
-const HAIR = 1, SKIN = 2, FACE_SKIN = 3, OTHER = 5;
+const BACKGROUND = 0, HAIR = 1, SKIN = 2, FACE_SKIN = 3, CLOTHES = 4, OTHER = 5;
 const canvas = () => document.createElement('canvas');
 
 /** How far the point (x, y) is from the line a-b. */
@@ -56,7 +59,7 @@ export class Hands {
   constructor() {
     this.matte = canvas(); this.mctx = this.matte.getContext('2d'); // where the real picture is put back (alpha)
     this.part = canvas(); this.pctx = this.part.getContext('2d');
-    /** The labels as small pictures to cut zones with, a pair per labelling in this frame: { skin, arm } canvases. */
+    /** The labels as small pictures to cut zones with, a set per labelling in this frame (see _labels). */
     this.pictures = new Map();
     this.pool = [];
     this.w = 0; this.h = 0;
@@ -195,21 +198,23 @@ export class Hands {
         mctx.drawImage(this.part, seg.x, seg.y, seg.wide, seg.high, seg.x, seg.y, seg.wide, seg.high);
       };
 
-      // ---- where the labels are believed: everything within reach of the hand's bones and palm that is labelled skin
-      if (believed) {
-        cut(() => {
-          round(pctx);
-          pctx.lineWidth = 2 * FINGER_REACH * cm;
+      // inside the outline of a face the hand crosses, nothing is the background: a pixel called that is a face the
+      // labels missed, or a sleeve they do not know. Never shown there
+      const noFaces = () => {
+        pctx.globalCompositeOperation = 'destination-out';
+        pctx.fillStyle = '#fff';
+        for (const t of crossed) {
           pctx.beginPath();
-          for (const { a, b } of BONES) { pctx.moveTo(X(a), Y(a)); pctx.lineTo(X(b), Y(b)); }
-          pctx.stroke();
-          palm(pctx, outline, PALM_REACH * cm);
-        }, pictures.skin);
-      }
+          if (t.landmarks) hull(t.landmarks.map((lm) => [lm.x * w, lm.y * h])).forEach(([x, y], n) => (n ? pctx.lineTo(x, y) : pctx.moveTo(x, y)));
+          else pctx.arc(t.cx, t.cy, 0.8 * t.sizePx, 0, Math.PI * 2);
+          pctx.fill();
+        }
+        pctx.globalCompositeOperation = 'source-over';
+      };
 
-      // ---- the forearm: a strip from the wrist, widening up the arm, wherever the labels do not say face, hair or
-      // a thing worn; fading out, since where the arm ends is a guess
-      cut(() => {
+      // ---- the forearm: a strip from the wrist, widening up the arm and fading out, since where the arm ends is a
+      // guess. Shown where the labels say skin or clothes (a sleeve), and, outside the faces, where they say nothing
+      const strip = () => {
         const { half, wide, long } = believed ? ARM : ARM_TIGHT;
         // (started a little inside the palm, so no seam is left at the wrist)
         const x0 = X(0) - dx * 1.5 * cm, y0 = Y(0) - dy * 1.5 * cm;
@@ -226,52 +231,80 @@ export class Hands {
         pctx.lineTo(x0 + dy * half * cm, y0 - dx * half * cm);
         pctx.closePath();
         pctx.fill();
-        if (believed) return;
-        // labels that cannot be believed must not decide what is shown of a face: the strip stops at the faces
-        pctx.globalCompositeOperation = 'destination-out';
-        pctx.fillStyle = '#fff';
-        for (const t of crossed) {
-          pctx.beginPath();
-          if (t.landmarks) hull(t.landmarks.map((lm) => [lm.x * w, lm.y * h])).forEach(([x, y], n) => (n ? pctx.lineTo(x, y) : pctx.moveTo(x, y)));
-          else pctx.arc(t.cx, t.cy, 0.8 * t.sizePx, 0, Math.PI * 2);
-          pctx.fill();
-        }
-      }, pictures.arm);
+      };
+      // (labels that cannot be believed decide nothing inside a face: there the strip stops at the faces)
+      if (believed) cut(strip, pictures.sleeve);
+      cut(() => { strip(); noFaces(); }, pictures.arm);
 
-      // ---- the hand's own shape: the palm and the fingers, as wide as a hand is. Where the labels are believed
-      // they give the edge, so the shape is drawn thin and only along bones they call skin (a finger hooked behind
-      // a jaw is not in front); where they are not, the shape is all there is
-      round(mctx);
-      palm(mctx, outline, believed ? 0 : PALM_GROW * cm);
-      for (const { a, b, half } of believed ? sure : BONES) {
-        mctx.lineWidth = 2 * half * cm * (believed ? 0.75 : 1);
-        mctx.beginPath(); mctx.moveTo(X(a), Y(a)); mctx.lineTo(X(b), Y(b)); mctx.stroke();
+      // ---- the hand's own shape: the palm and the fingers, as wide as a hand is
+      if (believed) {
+        // everything within reach of the bones and the palm that is labelled skin: the labels give the edge
+        cut(() => {
+          round(pctx);
+          for (const { a, b, half } of BONES) {
+            pctx.lineWidth = 2 * (half + FINGER_EDGE) * cm;
+            pctx.beginPath(); pctx.moveTo(X(a), Y(a)); pctx.lineTo(X(b), Y(b)); pctx.stroke();
+          }
+          palm(pctx, outline, PALM_REACH * cm);
+        }, pictures.skin);
+        // and the palm and the bones they call skin (a finger hooked behind a jaw is not in front), drawn thin, to
+        // fill what the labels leave out of a hand (a ring, a shadow): anything they do not call face or hair,
+        // and inside a face not the background either
+        const shape = () => {
+          round(pctx);
+          palm(pctx, outline, 0);
+          for (const { a, b, half } of sure) {
+            pctx.lineWidth = 2 * half * cm * 0.75;
+            pctx.beginPath(); pctx.moveTo(X(a), Y(a)); pctx.lineTo(X(b), Y(b)); pctx.stroke();
+          }
+        };
+        cut(shape, pictures.worn);
+        cut(() => { shape(); noFaces(); }, pictures.solid);
+      } else {
+        // the labels cannot be believed: the shape is all there is
+        round(mctx);
+        palm(mctx, outline, PALM_GROW * cm);
+        for (const { a, b, half } of BONES) {
+          mctx.lineWidth = 2 * half * cm;
+          mctx.beginPath(); mctx.moveTo(X(a), Y(a)); mctx.lineTo(X(b), Y(b)); mctx.stroke();
+        }
       }
     }
     return true;
   }
 
-  /** A labelling as two small pictures: `skin` solid where a pixel is body skin; `arm` where it may be a forearm, which
-   *  is anything but face skin, hair and "other" (a cap, glasses: the strip showed a piece of the cap). A sleeve is
-   *  clothes when the model knows it for one and background when it does not, so the background is let through. */
+  /**
+   * A labelling as small pictures to cut zones with, each solid where a pixel has one of some labels:
+   *   skin    body skin
+   *   sleeve  body skin or clothes
+   *   worn    body skin, clothes or "other" (a ring, a watch)
+   *   arm     body skin, clothes or the background: what may be a forearm. A sleeve is clothes when the model knows
+   *           it for one and background when it does not. Not "other": that is a cap or glasses too, and the strip
+   *           showed a piece of the cap
+   *   solid   anything but face skin and hair
+   */
   _labels(seg) {
     let made = this.pictures.get(seg);
     if (made) return made;
-    // (the canvases are kept from frame to frame: one pair for each labelling in use at once)
-    made = (this.pool[this.pictures.size] ??= { skin: canvas(), arm: canvas() });
+    // (the canvases are kept from frame to frame: one set for each labelling in use at once)
+    made = (this.pool[this.pictures.size] ??= { skin: canvas(), sleeve: canvas(), worn: canvas(), arm: canvas(), solid: canvas() });
     const { classes, w: sw, h: sh } = seg;
-    for (const c of [made.skin, made.arm]) if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
-    const sctx = made.skin.getContext('2d'), actx = made.arm.getContext('2d');
-    const si = sctx.createImageData(sw, sh), ai = actx.createImageData(sw, sh);
-    const a = si.data, b = ai.data;
-    a.fill(255); b.fill(255);
-    for (let i = 0, o = 3; i < classes.length; i++, o += 4) {
-      const c = classes[i];
-      a[o] = c === SKIN ? 255 : 0;
-      b[o] = c === FACE_SKIN || c === HAIR || c === OTHER ? 0 : 255;
+    const is = {
+      skin: (c) => c === SKIN,
+      sleeve: (c) => c === SKIN || c === CLOTHES,
+      worn: (c) => c === SKIN || c === CLOTHES || c === OTHER,
+      arm: (c) => c === SKIN || c === CLOTHES || c === BACKGROUND,
+      solid: (c) => c !== FACE_SKIN && c !== HAIR,
+    };
+    for (const name in is) {
+      const c = made[name], test = is[name];
+      if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
+      const ctx = c.getContext('2d');
+      const image = ctx.createImageData(sw, sh);
+      const d = image.data;
+      for (let i = 0, o = 3; i < classes.length; i++, o += 4) d[o] = test(classes[i]) ? 255 : 0;
+      ctx.putImageData(image, 0, 0);
     }
-    sctx.putImageData(si, 0, 0);
-    actx.putImageData(ai, 0, 0);
     this.pictures.set(seg, made);
     return made;
   }

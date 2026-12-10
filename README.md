@@ -112,15 +112,17 @@ a mistake here shows what the mask is there to hide.
    it, and the gaps between fingers are lost.
 
 A hand is shown where the points say hand and the labels say body skin, so the edge is the real edge of the hand
-and the mask shows between spread fingers. Three checks sit on top:
+and the mask shows between spread fingers. A finger is never taken wider than a finger is: the labels round off
+the gaps between fingers, and what is in a gap is your face. Inside the outline of a face, nothing the labels
+call face, hair or background is ever shown. Three checks sit on top:
 
 - If the labels see hardly any body skin where the points say there is a hand, nothing is shown: that is a face.
 - If the labels cannot tell this hand from the face (they call the face beside it body skin as well), the hand is
   drawn by its shape alone, no wider than a hand is.
 - A hand much further from the camera than the head it crosses is somebody's at the back, and stays behind.
 
-The forearm is a strip from the wrist where the labels say skin or sleeve, fading out up the arm, because where
-it ends is a guess. Nothing is remembered between frames: the cut-out is made from the frame it is drawn on, so
+The forearm is a strip from the wrist where the labels say skin or sleeve (and, away from the face, where they
+say nothing: a sleeve they do not know), fading out up the arm, because where it ends is a guess. Nothing is remembered between frames: the cut-out is made from the frame it is drawn on, so
 it cannot lag behind the hand.
 
 What it does not do: things held in the hand (a cup, a phone) stay behind the mask, and so do gloves. A hand that
@@ -164,10 +166,11 @@ the edge.
   frames. With `hide picture if a head is lost` on, those frames are hidden whole; with it off, they may show.
 - In full profile the face tracker reports the head turned only about 60 degrees, so a head mask looks three
   quarters on. The cover still takes the whole head.
-- `hands in front` shows the real picture wherever it finds a hand before the mask. If it ever takes a piece of
-  face for a hand, that piece shows. It has been measured on one made-up clip only (a cut-out hand laid over a
-  talking head), where what it showed by mistake was neck and cap, not face; it has not been run on a real
-  recording of hands. Leave it off when nothing of you may show.
+- `hands in front` shows the real picture wherever it finds a hand before the mask, and its outline of the hand
+  is not exact. On the one clip it has been measured on (a cut-out hand laid over a talking head, not a real
+  recording of hands) slivers of the real face showed beside the hand and in the gaps between spread fingers:
+  0.4% of the face on average, 1.5% in the worst frame, and about a tenth of the hand and sleeve stayed behind
+  the mask. With no hand before the face it showed nothing. Leave it off when nothing of you may show.
 - It hides the head. Voice, body, clothes, tattoos, the room and the file's metadata still identify people. Turn
   `keep sound` off if your voice matters.
 - **Watch every export through once before publishing it.** The note under Save says after an export on how
