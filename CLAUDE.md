@@ -193,6 +193,19 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   file against the original 46 dB on average and never under 42 (so no frame is shifted). A sideways source with
   frames dropped at random (144 frames, about 23.35 a second): both files upright, 144 frames each, the layer on
   the head in the five moments looked at.
+- Hands in front (0.7.0, the owner: "is there a way to real time roto around the hands or other objects so if I
+  move them around in front of my face they appear in front of the mask"). Measured on a made-up clip only (a
+  cut-out hand and sleeve laid life-size over the talking reel, sweeping across the face, with its matte; 62
+  frames at 10 a second, a hand in 34, the Living Satyr): shown in front in all 34, by its shape alone in 2. Of
+  the hand the mask took, 90% is back in front on average (what stays behind: the pasted sleeve, which the model
+  calls background, and the base of the thumb, where the hand tracker's points are off on this hand). Shown and
+  not hand: 0.17% of the picture on average, 0.65% at worst; of that inside the outline of the face 0.37% of the
+  face on average, 1.5% at worst (the bottoms of finger gaps, the cheek beside the wrist). With the key on and no
+  hand before the face (the reel, 62 frames, leak test with `HANDS=on`): no face pixels shown. Export frames in =
+  frames out with it on (186 of 186 each: Living Satyr, Scribble drawn, and as a layer both files; the layer
+  keyed over its underneath file with ffmpeg has the hand in front). The rtmw3d engine: shown in 9 of 9 frames
+  with a hand (22 frames). The key in the page at desktop and phone width: on, off limits in whole body and on a
+  stage, remembered after a reload.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -203,6 +216,10 @@ Known limits:
 
 - A head never detected cannot be covered: people a few pixels tall in the distance are bare until about 10 px.
 - In full profile the face tracker reports about 60 degrees of turn at most, so head masks look three quarters on.
+- Hands in front is not a roto: the outline is the segmenter's, rounded, so slivers of face show beside the hand
+  and between fingers (numbers above). Things held in the hand and gloves stay behind the mask. A frame in which
+  the hand tracker misses the hand (the first one as a hand comes in, fast movement) has the hand behind the
+  mask. The forearm is a guess from the wrist. Head masks only: not with a whole-body figure, not on a stage.
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
@@ -215,6 +232,10 @@ Known limits:
 
 Unverified:
 
+- Hands in front on a real recording of hands (there is none here: the stock footage hosts are blocked, so the
+  clip is a hand pasted over a video), on a real camera, with two hands, two people, a head in profile, a bare
+  forearm or a real sleeve. Its speed on a graphics card: here the hand tracker and its close-up cost about 450
+  ms a frame on the processor. Whether its edge flickers at full frame rate (eight frames in a row looked steady).
 - A real camera and a real graphics card (so no real-time frame rate has been measured), Safari, phones. The rtmw3d
   engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. Nor
   has the Living Satyr's glow pass (about 25 ms a frame in software rendering here). The owner's
