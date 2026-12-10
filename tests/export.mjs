@@ -26,6 +26,11 @@ if (process.env.SCREEN) await page.evaluate((v) => window.__mask.setKeyColour(v)
 if (process.env.UNDER === 'off') await page.evaluate(() => { const k = document.getElementById('with-video'); if (k.getAttribute('aria-pressed') === 'true') k.click(); });
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
+// HANDS=on turns `hands in front` on and waits for the hand tracker
+if (process.env.HANDS === 'on') {
+  await page.click('#hands-front');
+  await page.waitForFunction(() => window.__mask.engines.hands && window.__mask.tracker.wantHands, null, { timeout: 120000 });
+}
 const downloads = [];
 page.on('download', (d) => downloads.push(d));
 await page.click('.transport [data-do=export]');

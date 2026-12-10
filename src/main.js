@@ -4,7 +4,7 @@ import './family.css';
 import './mask.css';
 import { toast, paintRange } from './family.js';
 import * as THREE from 'three';
-import { createLandmarkers } from './tracking/landmarkers.js';
+import { createLandmarkers, createHandLandmarker } from './tracking/landmarkers.js';
 import { HeadTracker, FACE, BODY, HOLD } from './tracking/headTracker.js';
 import { WholeBodyTracker } from './tracking/wholeBodyTracker.js';
 import { createWholeBody } from './tracking/wholeBody.js';
@@ -27,7 +27,7 @@ const els = {
   pause: $('pause'), guideKey: $('guide-key'), guide: $('guide'), guideClose: $('guide-close'),
   camera: $('camera'), emptyCamera: $('empty-camera'), cameraSelect: $('camera-select'), mirror: $('mirror'),
   fileInput: $('file-input'), masks: $('masks'), importBtn: $('import'), glbInput: $('glb-input'),
-  showMask: $('show-mask'), maskHint: $('mask-hint'),
+  showMask: $('show-mask'), maskHint: $('mask-hint'), handsFront: $('hands-front'), handsHint: $('hands-hint'),
   underlay: $('underlay'), strict: $('strict'), keepAudio: $('keep-audio'),
   exportBusy: $('export-busy'), exportCancel: $('export-cancel'), meter: $('meter'), meterFill: $('meter-fill'), saveNote: $('save-note'),
   layerRow: $('layer-row'), withVideo: $('with-video'), saveAgain: $('save-again'),
@@ -49,7 +49,7 @@ const fitSliders = all('input[data-fit]');
 const stage = new Stage(els.out);
 let tracker = null;
 /** Both engines, once loaded: MediaPipe's landmarkers and the whole-body models. */
-const engines = { lm: null, mediapipe: null, rtmw3d: null, loading: null };
+const engines = { lm: null, mediapipe: null, rtmw3d: null, loading: null, hands: null, handsLoading: null };
 
 // the picture uses the family's own colours: read them from the tokens rather than repeat them
 const token = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
@@ -57,7 +57,7 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true,
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false,
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, satyr, helm, bag];
@@ -215,11 +215,17 @@ function flatHint() {
 function syncBody() {
   const rig = currentMask().kind === 'rig';
   const whole = rig || stage.settings.character === 'body';
+  // hands in front: for a mask on the head, where the real picture is (or will be laid under: the layer)
+  const hands = stage.settings.handsFront && !whole && stage.settings.scene !== 'stage' && !!engines.hands;
   if (tracker) {
     tracker.wantBody = whole;
-    // the segmenter only matters while something real is being covered
+    tracker.hander = engines.hands;
+    tracker.wantHands = hands;
+    // the segmenter only matters while something real is being covered (hands get close-ups of their own)
     tracker.wantSegments = stage.settings.scene === 'camera' && stage.settings.underlay !== 'off';
   }
+  els.handsFront.disabled = whole || stage.settings.scene === 'stage';
+  els.handsHint.hidden = !stage.settings.handsFront || els.handsFront.disabled;
   setSeg(els.character, whole ? 'body' : 'head');
   for (const b of els.character.querySelectorAll('button')) b.disabled = rig && b.dataset.value === 'head';
   const staged = stage.settings.scene === 'stage', screen = stage.settings.scene === 'layer';
@@ -238,6 +244,37 @@ function syncBody() {
   els.bodyHint.textContent = rig ? 'a rigged character is sized by your trunk; build makes it bigger or smaller'
     : 'how thick the figure is. it is strung between your own joints, so it always has your height and reach';
   redraw();
+}
+
+/**
+ * Real hands in front of the mask. The hand tracker is not part of what everybody loads: it is fetched the first
+ * time this is turned on (7.8 mb, then kept by the browser).
+ */
+async function setHandsFront(on, { save = true } = {}) {
+  setPressed(els.handsFront, on);
+  stage.settings.handsFront = on;
+  if (save) savePref('handsFront', on);
+  if (on && !engines.hands && engines.lm) {
+    if (!engines.handsLoading) {
+      // (said only when it takes a while: after the first time the browser has it)
+      const slow = setTimeout(() => toast('getting the hand tracker ready: 8 mb the first time'), 1200);
+      engines.handsLoading = createHandLandmarker(engines.lm, { maxHands: 4 })
+        .then((h) => { engines.hands = h; })
+        .finally(() => clearTimeout(slow));
+    }
+    try {
+      await engines.handsLoading;
+    } catch (err) {
+      console.error(err);
+      engines.handsLoading = null;
+      toast(`the hand tracker did not load: ${String(err.message || err).toLowerCase()}`);
+      setPressed(els.handsFront, false);
+      stage.settings.handsFront = false;
+    }
+  }
+  syncBody();
+  // a picture standing still was tracked without hands: look at it again
+  if (state.kind && els.video.paused && !state.exporting && !state.manual) tick();
 }
 
 function setCharacter(v) { stage.settings.character = v; savePref('character', v); syncBody(); }
@@ -930,6 +967,7 @@ els.skyInput.addEventListener('change', () => { if (els.skyInput.files[0]) useSk
 els.skyClear.addEventListener('click', () => { stage.scenery.setPanorama(null); els.skyClear.disabled = true; redraw(); });
 bindToggle(els.strict, (on) => { stage.settings.strict = on; if (tracker) tracker.failClosed = on; savePref('strict', on); redraw(); });
 bindToggle(els.showMask, (on) => { stage.settings.showMask = on; savePref('showMask', on); redraw(); });
+bindToggle(els.handsFront, (on) => setHandsFront(on));
 bindToggle(els.mirror, (on) => { stage.settings.mirror = on; redraw(); });
 bindToggle(els.guideHead, (on) => { stage.settings.showGuide = on; redraw(); });
 bindToggle(els.landmarks, (on) => { stage.settings.showLandmarks = on; redraw(); });
@@ -1127,6 +1165,7 @@ async function init() {
     tracker.failClosed = prefs.strict;
     syncBody();
     describeEngine();
+    if (prefs.handsFront) setHandsFront(true, { save: false });
   } catch (err) {
     console.error(err);
     loadingText = 'the tracker did not load. reload the page; if it persists, try chrome or edge';
@@ -1142,7 +1181,7 @@ async function init() {
   describe();
   // for the test scripts and for poking at from the console
   window.__mask = {
-    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setScene, setKeyColour, startCalibration, endCalibration, pinAt,
+    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setScene, setKeyColour, setHandsFront, engines, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)

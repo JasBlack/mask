@@ -12,6 +12,8 @@
 // A saved picture of a frame that showed real face has the shown pixels in green and the judge's outline in white.
 // FACE=cut|drawn|none sets the Scribble's eyes and mouth (cut shows the wearer's own, so it is expected to fail), and
 // COVER=off runs with no cover under the mask, to check a mask that is meant to hide the face by itself.
+// HANDS=on turns `hands in front` on: on a clip with no hand before the face nothing of the face may show for it
+// (a hand that really is before the face is reported, as it is shown).
 // Needs "npm run build" and "npm run preview" (port 5421).
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -30,6 +32,10 @@ await page.evaluate((id) => window.__mask.selectMask(id), mask);
 if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
+if (process.env.HANDS === 'on') {
+  await page.click('#hands-front');
+  await page.waitForFunction(() => window.__mask.engines.hands && window.__mask.tracker.wantHands, null, { timeout: 120000 });
+}
 
 const result = await page.evaluate(async ({ fps, stride, pose, people, strict, maxFrames, every, cover }) => {
   const { stage, tracker, state, createLandmarkers, FACE_OVAL } = window.__mask;

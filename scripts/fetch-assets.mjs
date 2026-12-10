@@ -23,6 +23,9 @@ const MODELS = {
     'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
   'selfie_multiclass_256x256.tflite':
     'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite',
+  // only loaded by the page when hands are to show in front of the mask
+  'hand_landmarker.task':
+    'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
 };
 
 const exists = async (p) => { try { return (await stat(p)).size > 0; } catch { return false; } };

@@ -21,6 +21,12 @@ On the left:
   browser. `show character` off leaves only the cover. The `scribble` takes a colour (the swatches under
   the characters, or `+` for any colour) and has a choice for the `eyes and mouth`: `cut out` (holes, so your own
   eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`.
+- **Hands in front.** A mask is drawn over the picture, so a hand raised before your face goes under it. With
+  `hands in front` on, your real hands are found in every frame and drawn again over the mask, so they pass in
+  front of it. It works for a mask on the head, over the real picture and as a `layer` (there the hand's place is
+  left in the screen's colour, so the hand of the video underneath shows). It is off unless you turn it on, and
+  fetches a hand tracker (8 MB) the first time. Where it finds a hand, the real picture is shown: read "How hands
+  come in front" below before you rely on it.
 - **Scene.** `camera` keeps the real picture, with the character over you. `stage` puts the character in a
   simulated place (`void`, `studio`, `dusk`), and nothing of the real picture is shown. Drop a 360 picture (2:1)
   on the page to stand in that instead. `layer` shows only the character, exactly where it sits in the picture,
@@ -93,6 +99,33 @@ the cover is three things at once, and each covers what the others miss:
    where they fall in the picture. It covers a head the model mislabels, and the back of the head in profile.
 3. **The face and the body's limbs**, outlined from the tracker's own points.
 
+## How hands come in front
+
+A camera does not say what is in front of what. With `hands in front` on, the tool works it out from two things
+that do not depend on each other, and both have to agree before a pixel of the real picture is put back, because
+a mistake here shows what the mask is there to hide.
+
+1. **A hand tracker** gives 21 points for each hand: where it is, how the fingers lie, and from its size roughly
+   how far away it is.
+2. **The segmentation model looks again, at a close-up** of the hand and the face behind it, and labels every
+   pixel there: body skin (a hand is that), face skin, hair, clothes. On the whole picture a hand is too small for
+   it, and the gaps between fingers are lost.
+
+A hand is shown where the points say hand and the labels say body skin, so the edge is the real edge of the hand
+and the mask shows between spread fingers. Three checks sit on top:
+
+- If the labels see hardly any body skin where the points say there is a hand, nothing is shown: that is a face.
+- If the labels cannot tell this hand from the face (they call the face beside it body skin as well), the hand is
+  drawn by its shape alone, no wider than a hand is.
+- A hand much further from the camera than the head it crosses is somebody's at the back, and stays behind.
+
+The forearm is a strip from the wrist where the labels say skin or sleeve, fading out up the arm, because where
+it ends is a guess. Nothing is remembered between frames: the cut-out is made from the frame it is drawn on, so
+it cannot lag behind the hand.
+
+What it does not do: things held in the hand (a cup, a phone) stay behind the mask, and so do gloves. A hand that
+the tracker misses for a frame is behind the mask for that frame.
+
 ## Why the mask does not flicker off
 
 Filter apps lose the face when you turn, and for the frames it takes to find you again the mask is gone. Five
@@ -131,6 +164,10 @@ the edge.
   frames. With `hide picture if a head is lost` on, those frames are hidden whole; with it off, they may show.
 - In full profile the face tracker reports the head turned only about 60 degrees, so a head mask looks three
   quarters on. The cover still takes the whole head.
+- `hands in front` shows the real picture wherever it finds a hand before the mask. If it ever takes a piece of
+  face for a hand, that piece shows. It has been measured on one made-up clip only (a cut-out hand laid over a
+  talking head), where what it showed by mistake was neck and cap, not face; it has not been run on a real
+  recording of hands. Leave it off when nothing of you may show.
 - It hides the head. Voice, body, clothes, tattoos, the room and the file's metadata still identify people. Turn
   `keep sound` off if your voice matters.
 - **Watch every export through once before publishing it.** The note under Save says after an export on how

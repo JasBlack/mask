@@ -33,7 +33,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.6.2">
+<body data-ui="dark" data-tool="mask" data-version="0.7.0">
 
 <header class="topbar">
   <div class="hl">
@@ -139,6 +139,10 @@
         <button type="button" class="key" id="import">import .glb</button>
         <button type="button" class="key toggle" id="show-mask" aria-pressed="true" title="Off leaves only the cover">show character</button>
       </div>
+      <div class="keys-row">
+        <button type="button" class="key toggle" id="hands-front" aria-pressed="false" title="Your real hands show in front of the mask when you raise them before it">hands in front</button>
+      </div>
+      <p class="hint" id="hands-hint" hidden>your real hands are shown over the mask. wherever a hand is found the real picture shows, so leave it off when nothing of you may show</p>
       <p class="hint" id="mask-hint">drop a .glb anywhere: a head model, or a rigged character that moves with the whole body</p>
       <input type="file" id="glb-input" accept=".glb,.vrm,model/gltf-binary" hidden>
     </section>
@@ -239,6 +243,7 @@
         <p>pick a character, and whether it is a mask on the head or a whole figure over the body. drop a .glb on the page to add your own: a head model, or a rigged character.</p>
         <p>scene: camera keeps the real picture, with the character over the person. stage puts the character in a simulated place, and nothing of the real picture is shown.</p>
         <p>cover is what hides the person under the character. a gap then shows that, never skin. erase paints in the place as it looks with nobody there.</p>
+        <p>hands in front shows your real hands over a head mask when you raise them before it. it is off unless you turn it on: where a hand is, the real picture is shown.</p>
         <p>export writes the file again with a mask on every frame and keeps the sound. record saves what you see.</p>
         <p><i class="led on"></i>lock is green while the face is tracked, and <i class="led p on"></i>violet while the mask follows the head from the body, in profile or turned away.</p>
         <p>if a head that was just there cannot be found, the whole picture is hidden until it is.</p>

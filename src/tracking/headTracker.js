@@ -72,6 +72,8 @@ export class Track {
 // MediaPipe needs timestamps that only go up, per task. The segmenter is shared by both engines' trackers, so the
 // clock is one for the page, not one per tracker: a tracker made later would otherwise start it again from 10.
 const CLOCK = { ts: 10 };
+/** How much of the forearm behind a hand its close-up takes in, cm. */
+const FOREARM_SEEN = 10;
 
 export class HeadTracker {
   /** MediaPipe's clock, ms (see CLOCK). */
@@ -89,6 +91,16 @@ export class HeadTracker {
     this.segCtx = this.segCanvas.getContext('2d', { alpha: false, willReadFrequently: false });
     /** The last labelling: { classes: Uint8Array, w, h } in a small copy of the picture, or null. */
     this.segments = null;
+    /** MediaPipe's hand landmarker and a segmenter for close-ups, { hands, close }, once they have been loaded
+     *  (they are only fetched when asked for: see main.js). */
+    this.hander = null;
+    this.closeCanvas = document.createElement('canvas');
+    this.closeCanvas.width = this.closeCanvas.height = 256; // the segmenter's own size: nothing is lost on the way in
+    this.closeCtx = this.closeCanvas.getContext('2d', { alpha: false });
+    /** Find the hands too: what is shown in front of a mask. */
+    this.wantHands = false;
+    /** The hands of the last frame: see _hands. */
+    this.hands = null;
     this.zoomCanvas = document.createElement('canvas');
     this.zoomCanvas.width = this.zoomCanvas.height = 320;
     this.zoomCtx = this.zoomCanvas.getContext('2d', { alpha: false });
@@ -110,7 +122,7 @@ export class HeadTracker {
     this.poseMode = 'auto';
     /** Follow whole bodies, not only heads: the body tracker then runs on every frame and each head carries a body. */
     this.wantBody = false;
-    this.stats = { faceMs: 0, poseMs: 0, ranPose: false, zooms: 0, segMs: 0 };
+    this.stats = { faceMs: 0, poseMs: 0, ranPose: false, zooms: 0, segMs: 0, handMs: 0 };
     this._nextId = 1;
     this._lastT = null;
     this._frame = 0;
@@ -127,6 +139,7 @@ export class HeadTracker {
     this.tracks.length = 0;
     this._lastT = null;
     this.segments = null;
+    this.hands = null;
   }
 
   /** Label every pixel of a small copy of the picture: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 other. */
@@ -150,6 +163,107 @@ export class HeadTracker {
     }
     r.close?.();
     this.stats.segMs = performance.now() - t0;
+  }
+
+  /**
+   * Every hand in the picture: 21 points each (wrist, then four per finger from the thumb), in picture pixels, with
+   * how large the hand is drawn and how far from the camera that puts it. The distance comes from the size alone:
+   * the model also gives the hand as a figure in metres, turned as the camera sees it, so the spread of the points
+   * in the picture against the spread of the same points in that figure is pixels per metre.
+   * Each hand also carries the labels of a close-up round it (`seg`): see _closeUp.
+   * @returns {void} sets this.hands to [{ px: Float32Array(42), pxPerCm, z (cm from the camera), reach, cx, cy,
+   *   side, score, seg }] or null
+   */
+  _hands(image, w, h, f) {
+    if (!this.wantHands || !this.hander) { this.hands = null; return; }
+    const t0 = performance.now();
+    const r = this.hander.hands.detectForVideo(image, this._ts);
+    const out = [];
+    for (let i = 0; i < r.landmarks.length; i++) {
+      const lm = r.landmarks[i], world = r.worldLandmarks?.[i];
+      if (!lm || lm.length < 21 || !world || world.length < 21) continue;
+      const px = new Float32Array(42);
+      let mx = 0, my = 0, wx = 0, wy = 0;
+      for (let k = 0; k < 21; k++) {
+        px[k * 2] = lm[k].x * w; px[k * 2 + 1] = lm[k].y * h;
+        mx += px[k * 2]; my += px[k * 2 + 1]; wx += world[k].x; wy += world[k].y;
+      }
+      mx /= 21; my /= 21; wx /= 21; wy /= 21;
+      let inPicture = 0, inFigure = 0, reach = 0;
+      for (let k = 0; k < 21; k++) {
+        const d2 = (px[k * 2] - mx) ** 2 + (px[k * 2 + 1] - my) ** 2;
+        inPicture += d2;
+        reach = Math.max(reach, Math.sqrt(d2));
+        inFigure += (world[k].x - wx) ** 2 + (world[k].y - wy) ** 2;
+      }
+      const pxPerM = Math.sqrt(inPicture / Math.max(inFigure, 1e-9));
+      if (!Number.isFinite(pxPerM) || pxPerM <= 0) continue;
+      out.push({
+        px, pxPerCm: pxPerM / 100, z: (f / pxPerM) * 100, reach, cx: mx, cy: my, seg: null,
+        side: r.handedness?.[i]?.[0]?.categoryName ?? '', score: r.handedness?.[i]?.[0]?.score ?? 0,
+      });
+    }
+    if (out.length && this.hander.close) this._closeUp(image, out);
+    this.hands = out;
+    this.stats.handMs = performance.now() - t0;
+  }
+
+  /**
+   * Label a close-up round each hand. The labels of the whole picture (this.segments) are made from a copy 256
+   * pixels square, whatever the picture's shape: a hand before a face is a few pixels of it, the gaps between the
+   * fingers are lost, and with a hand across it the whole face is apt to be called body skin. Cut square round the
+   * hand, the same model tells finger from cheek. It needs to see what the hand is in front of, though: a fist that
+   * fills the close-up is called a face. So the square takes in the face the hand is at, and never less than three
+   * times the hand's reach. Hands at the same head share one close-up.
+   * Sets hand.seg = { classes, w, h, x, y, wide, high }: the labels, and the part of the picture they are of.
+   */
+  _closeUp(image, hands) {
+    const groups = new Map();
+    for (const hand of hands) {
+      let at = null, best = Infinity;
+      for (const t of this.tracks) {
+        const d = Math.hypot(t.cx - hand.cx, t.cy - hand.cy);
+        if (d < 1.1 * t.sizePx + hand.reach && d < best) { at = t; best = d; }
+      }
+      const key = at ?? hand;
+      if (!groups.has(key)) groups.set(key, { head: at, hands: [] });
+      groups.get(key).hands.push(hand);
+    }
+    const c = this.closeCanvas, ctx = this.closeCtx;
+    for (const { head, hands: list } of groups.values()) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, reach = 0;
+      for (const hand of list) {
+        const m = 0.45 * hand.reach;
+        for (let k = 0; k < 21; k++) {
+          x0 = Math.min(x0, hand.px[k * 2] - m); x1 = Math.max(x1, hand.px[k * 2] + m);
+          y0 = Math.min(y0, hand.px[k * 2 + 1] - m); y1 = Math.max(y1, hand.px[k * 2 + 1] + m);
+        }
+        // and the start of the forearm: from the wrist, away from the knuckles
+        let dx = 0, dy = 0;
+        for (const k of [5, 9, 13, 17]) { dx += hand.px[0] - hand.px[k * 2]; dy += hand.px[1] - hand.px[k * 2 + 1]; }
+        const far = (FOREARM_SEEN * hand.pxPerCm) / (Math.hypot(dx, dy) || 1);
+        const ax = hand.px[0] + dx * far, ay = hand.px[1] + dy * far;
+        x0 = Math.min(x0, ax - m); x1 = Math.max(x1, ax + m);
+        y0 = Math.min(y0, ay - m); y1 = Math.max(y1, ay + m);
+        reach = Math.max(reach, hand.reach);
+      }
+      if (head) {
+        // the face itself, not the whole head: enough for the model to know it for a face
+        x0 = Math.min(x0, head.cx - 0.55 * head.sizePx); x1 = Math.max(x1, head.cx + 0.55 * head.sizePx);
+        y0 = Math.min(y0, head.cy - 0.7 * head.sizePx); y1 = Math.max(y1, head.cy + 0.7 * head.sizePx);
+      }
+      const side = Math.max(x1 - x0, y1 - y0, 3 * reach);
+      const x = (x0 + x1) / 2 - side / 2, y = (y0 + y1) / 2 - side / 2;
+      // (what lies beyond the picture's edge is left black)
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(image, x, y, side, side, 0, 0, c.width, c.height);
+      const r = this.hander.close.segment(c);
+      const mask = r.categoryMask;
+      const seg = mask ? { classes: mask.getAsUint8Array().slice(), w: mask.width, h: mask.height, x, y, wide: side, high: side } : null;
+      r.close?.();
+      for (const hand of list) hand.seg = seg;
+    }
   }
 
   /**
@@ -385,8 +499,9 @@ export class HeadTracker {
     for (const t of this.tracks) this._followBody(t, bodyOf.get(t), w, h, f, dt, tMs);
     for (const t of this.tracks) t.established = t.seenFrames >= 10;
 
-    // ---- every pixel labelled, for the cover
+    // ---- every pixel labelled, for the cover; and the hands, to be shown in front of a mask
     this._segment(image, w, h);
+    this._hands(image, w, h, f);
 
     // ---- let go only on evidence, or after the full hold
     this.tracks = this.tracks.filter((t) => {
@@ -400,6 +515,7 @@ export class HeadTracker {
       return t.heldMs <= limit;
     });
     this.tracks.segments = this.segments;
+    this.tracks.hands = this.hands;
     return this.tracks;
   }
 

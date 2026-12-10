@@ -12,6 +12,7 @@ import { createPuppet } from '../body/puppet.js';
 import { Cover, HEAD_SHAPES, SPHERE, hull } from './cover.js';
 import { Scenery } from './scenery.js';
 import { Glow } from './bloom.js';
+import { Hands } from './hands.js';
 
 export const LOOKS = {
   none: 'none',
@@ -62,6 +63,7 @@ export class Stage {
 
     this.glow = new Glow(this.renderer);
     this.cover = new Cover();
+    this.hands = new Hands();
     this.scenery = new Scenery();
     this.scene.add(this.scenery.group);
 
@@ -83,6 +85,7 @@ export class Stage {
       glow: 1, // how bright what shines is, and how far its light spills (0: none)
       maskColor: '#ff4d6d', // for masks whose colour can be chosen (the Scribble)
       maskFace: 'cut', // the eyes and the mouth of a mask drawn flat: 'cut' (holes, the wearer's own show), 'drawn', 'none'
+      handsFront: false, // real hands raised before a mask are drawn in front of it (hands.js): head masks, not on a stage
     };
     this.fit = { ...IDENTITY_FIT };
     this.maskDef = null;
@@ -92,7 +95,7 @@ export class Stage {
     this.time = 0;
     this._learnTick = 0;
     /** What the last frame did, for the status line and for tests. */
-    this.report = { heads: 0, hidden: false };
+    this.report = { heads: 0, hidden: false, hands: 0 };
   }
 
   /** @param {{ accent: string, accent2: string, stage: string }} palette green, violet and the stage colour */
@@ -149,6 +152,7 @@ export class Stage {
     this.camera.updateProjectionMatrix();
     this.scenery.camera.updateProjectionMatrix();
     this.cover.resize(w, h);
+    this.hands.resize(w, h);
   }
 
   /** A new source or a jump in time: the empty place learned for `erase` belongs to the old picture. */
@@ -312,6 +316,9 @@ export class Stage {
     octx.save();
     if (settings.mirror) octx.setTransform(-1, 0, 0, 1, w, 0);
     this.report.heads = tracks.length;
+    this.report.hands = 0;
+    // hands in front of a mask on the head: a whole figure has hands of its own, and on a stage nothing real is shown
+    const inFront = settings.handsFront && !whole && !staged && settings.showMask && this.hands.build(tracks);
     if (staged) {
       // a simulated place: the camera's picture is not drawn at all
       octx.drawImage(this.gl, 0, 0, w, h);
@@ -329,6 +336,8 @@ export class Stage {
       octx.drawImage(this.gl, 0, 0, w, h);
       this._shine(camera);
       this._flat(camera, tracks, dt, { open: true });
+      // where a hand is in front the layer is left empty too: laid over the original, the hand shows
+      if (inFront) { this.hands.punch(octx, settings.keyColor); this.report.hands = this.hands.report.shown; }
       octx.restore();
       this.report.hidden = false;
       return;
@@ -353,6 +362,8 @@ export class Stage {
     this._shine(camera);
     // (with the whole picture hidden there is nothing to show through a hole)
     this._flat(camera, tracks, dt, blind ? null : { picture: this.frame, filter: look });
+    // (with the whole picture hidden the hands stay hidden with it)
+    if (inFront && !blind) { this.hands.draw(octx, this.frame, look); this.report.hands = this.hands.report.shown; }
 
     if (settings.showLandmarks) {
       octx.fillStyle = this.palette.accent;
@@ -369,6 +380,7 @@ export class Stage {
         }
         if (whole && t.body) for (let i = 0; i < 33; i++) octx.fillRect(t.body.px[i * 2] - 2, t.body.px[i * 2 + 1] - 2, 4, 4);
       }
+      for (const hand of tracks.hands ?? []) for (let i = 0; i < 21; i++) octx.fillRect(hand.px[i * 2] - 1, hand.px[i * 2 + 1] - 1, 3, 3);
     }
     octx.restore();
     this.report.hidden = blind;

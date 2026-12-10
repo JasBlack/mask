@@ -13,6 +13,9 @@ it never shared anything with the game.
 - MediaPipe Tasks Vision (`@mediapipe/tasks-vision`): face landmarker (478 points, 52 blendshapes, head pose),
   pose landmarker (full), a second face landmarker in image mode for the zoom pass, and the image segmenter with
   the multiclass selfie model (hair, body skin, face skin, clothes, other, background) for the cover.
+- For `hands in front` (0.7.0), loaded only when the key is first turned on: MediaPipe's hand landmarker (21
+  points a hand, 7.8 MB) and a second image segmenter with the same multiclass model, in image mode, for the
+  close-ups round the hands.
 - A second tracking engine, chosen under Tracking (`engine` pref, `?engine=rtmw3d`): ONNX Runtime Web
   (`onnxruntime-web/webgpu`, WebGPU, else wasm) running RTMDet-nano (person boxes) and RTMW3D-L fp32 (133
   whole-body points with depth per person). Loaded only when chosen; models kept in Cache Storage
@@ -42,7 +45,8 @@ src/family.js                 kit/family.js as a module (one difference, noted a
 src/mask.css                  what this tool adds: fonts, mask tiles, toggle keys, pins, panels on the stage
 src/tracking/landmarkers.js   loads the MediaPipe landmarkers and the segmenter from this app's own files
 src/tracking/headTracker.js   heads in three states (face / body / hold), the zoom pass, smoothing, when to let go;
-                              the whole body under each head (33 joints, camera space, cm); the segment labels
+                              the whole body under each head (33 joints, camera space, cm); the segment labels;
+                              the hands (`_hands`) and the close-up labelled round each (`_closeUp`)
 src/tracking/canonical.js     the head space masks are built in (cm; +X wearer's left, +Y up, +Z out of the face)
 src/tracking/wholeBody.js     the rtmw3d engine's models: download and cache, detect(), estimate() (133 points)
 src/tracking/wholeBodyTracker.js  the rtmw3d engine as a HeadTracker: boxes, matching, head fit, body; async
@@ -54,6 +58,8 @@ src/body/rig.js               drives any humanoid skeleton in a .glb from the tr
 src/render/stage.js           frame copy -> cover -> 3D -> finished picture; on a stage, the simulated place instead;
                               as a layer, the character alone on a flat colour
 src/render/cover.js           what hides the real person: segment labels + solid head in 3D + face and limbs
+src/render/hands.js           hands in front: where the real picture is drawn again over the mask (hand points +
+                              the labels of a close-up must agree), and the same as a hole in a layer
 src/render/scenery.js         the stages: sky, floor, dot grid, shadows, a 360 picture
 src/render/bloom.js           the glow: what shines drawn again, blurred at five sizes, added over the picture
 src/render/fx.js              GLOW_PASS, the uniform the masks' shaders read during the glow render
@@ -123,6 +129,11 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
 - `tests/people.mjs <video> <out> [fps] [every] [max] [head|body]`: on a clip with one person, counts the people
   followed per frame (must be 1) and the frames hidden (must be 0). Run it on a close-up (the comment at its top
   says how to make one): the duplicate-person bug only showed with a person close to the camera.
+- `tests/hands.mjs <video> <out> [fps] [mask] [max]`: `hands in front`. Renders every frame without and with it
+  and saves both side by side. With `TRUTH=<video>` (white where the hand really is, same size and length) it
+  measures how much of the hand the mask took is back in front, and how much is shown that is not hand. The clip
+  used so far is made up (a cut-out hand laid over the talking reel by a script, with its matte): there is no real
+  footage of hands here. `HANDS=on` before `export.mjs` exports with the key on.
 - For the Scribble: `FACE=cut|drawn|none` before `leak.mjs` or `export.mjs` sets its eyes and mouth (`COLOR=#rrggbb`
   its colour, export only), and `COVER=off` before `leak.mjs` runs with no cover under the mask, which is how the
   Scribble is used. `FACE=cut` shows the real eyes and mouth, so the leak test reports them.
@@ -343,5 +354,35 @@ Unverified:
   the first picture. (3) The recorder draws each finished picture onto its own canvas, the tape, and the encoder
   reads that: a slot that had to wait is given the picture that was showing at its moment. Until 0.6.2 it was
   given the next one, so on a slow computer a picture was in the file up to a second before its sound.
+
+- Hands in front (`hands.js`, `HeadTracker._hands` and `_closeUp`; 0.7.0, the owner: "is there a way to real time
+  roto around the hands ... so if I move them around in front of my face they appear in front of the mask").
+  It is the one thing in the tool that puts real pixels back over a mask, so two independent things must agree
+  first: the hand tracker's 21 points and the segmenter's labels (body skin, not face skin). Keep it that way, and
+  keep the key off by default. What was tried and why it is built as it is:
+  - The labels of the whole picture (`tracks.segments`) are no use here. They are made from the frame squeezed to
+    256 x 256; with a hand across a face the whole upper face came out body skin and the gaps between fingers
+    were gone, so the real face showed round and between the fingers.
+  - The same model on a close-up tells them apart (`_closeUp`), but only if it sees what the hand is in front of:
+    a fist filling the close-up was labelled face skin. So the square takes in the face the hand is at and is
+    never under three times the hand's reach. A hand with no head near it gets a close-up of the hand alone, is
+    then often doubted (`AGREE`) and not shown, which costs nothing: there is no mask there.
+  - `believed`: the labels are trusted for the hand's edge only while the face points of that frame that lie
+    beside the hand are still labelled face (`CONFUSED`). It asks every face point; asking one in six left under
+    eight to ask, and every third frame fell back to the shape alone. Not believed (or no face points: profile,
+    body, hold): the hand is drawn by its bones and palm, as wide as a hand is (`tight` in the report).
+  - The forearm's strip takes skin and clothes, not "other": that is a cap or glasses, and a piece of the cap was
+    shown. A neck is body skin too: within reach of the hand it is shown (seen under the chin on the test clip).
+  - A hand's distance comes from its size (`z`), a head's from the fit. A real hand before a selfie face is large:
+    `BEHIND` compares the two as a ratio (1.6), an absolute margin in cm called every hand "behind".
+  - MediaPipe's interactive segmenter (the "magic touch" v2 task, 30 MB) cuts a hand out beautifully from strokes
+    along the finger bones, and takes about 7 s a call on a processor: not for a live picture. It would be the way
+    to a slow, fine outline for exports. The old `magic_touch.tflite` selects the whole person: no use.
+  - Nothing is kept between frames (no lag by construction). A frame in which the tracker misses the hand has the
+    hand behind the mask.
+  - As a layer the matte is punched back to the key colour (`Hands.punch`), so the hand of the video underneath
+    shows after keying. On a stage and with a whole-body figure the key is disabled.
+  - `tracker.wantSegments` does not depend on the key: hands bring their own close-ups (a second `ImageSegmenter`
+    in image mode, `engines.hands.close`), so with the cover off the whole-picture segmenter stays off.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

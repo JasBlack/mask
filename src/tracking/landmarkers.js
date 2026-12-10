@@ -5,7 +5,7 @@
 // (runtime, face, body, segmenter), each starting as soon as the last is in, and each part is set up as soon as its
 // file is in: the setup overlaps the downloads. (All at once, they shared the connection and all finished at the end,
 // the runtime everything waits on among them. Before that, each download waited for the last part to be set up.)
-import { FilesetResolver, FaceLandmarker, PoseLandmarker, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { FilesetResolver, FaceLandmarker, PoseLandmarker, ImageSegmenter, HandLandmarker } from '@mediapipe/tasks-vision';
 import { fetchCached, versioned } from '../files.js';
 
 /* global __MEDIAPIPE_VERSION__ */
@@ -17,6 +17,8 @@ const MODELS = {
   poseLite: ['models/pose_landmarker_lite.task', `${REMOTE}pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`],
   // every pixel as background, hair, body skin, face skin, clothes or other: what the cover hides
   segments: ['models/selfie_multiclass_256x256.tflite', `${REMOTE}image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite`],
+  // 21 points a hand: only fetched when hands are to show in front of the mask (createHandLandmarker)
+  hands: ['models/hand_landmarker.task', `${REMOTE}hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`],
 };
 // roughly how big each is, for the progress line only (the server's sizes are the compressed ones)
 const SIZE = { runtime: 13.5e6, face: 3.76e6, pose: 9.4e6, poseLite: 5.8e6, segments: 16.4e6 };
@@ -31,7 +33,8 @@ function blankCanvas() {
 /**
  * @param {{ maxPeople?: number, delegate?: 'GPU' | 'CPU', runningMode?: 'VIDEO' | 'IMAGE', pose?: 'full' | 'lite',
  *   onProgress?: (fraction: number, stage: 'download' | 'setup') => void }} opts
- * @returns {Promise<{ face: FaceLandmarker, pose: PoseLandmarker, zoom: FaceLandmarker, segments: ImageSegmenter, delegate: string, localModels: boolean }>}
+ * @returns {Promise<{ face: FaceLandmarker, pose: PoseLandmarker, zoom: FaceLandmarker, segments: ImageSegmenter, delegate: string, localModels: boolean, files: object }>}
+ *   `files` is the runtime as it was loaded, for a part made later (createHandLandmarker)
  */
 export async function createLandmarkers({ maxPeople = 1, delegate = 'GPU', runningMode = 'VIDEO', pose = 'full', onProgress } = {}) {
   const poseKey = pose === 'lite' ? 'poseLite' : 'pose';
@@ -118,5 +121,49 @@ export async function createLandmarkers({ maxPeople = 1, delegate = 'GPU', runni
     used = 'CPU';
     made = await build('CPU');
   }
-  return { ...made, delegate: used, localModels: fromGoogle.size === 0 };
+  return { ...made, delegate: used, localModels: fromGoogle.size === 0, files };
+}
+
+/**
+ * What showing hands in front of a mask needs, beyond the tracker everybody loads: MediaPipe's hand landmarker (21
+ * points a hand, in the picture and as a figure in metres), fetched the first time it is asked for (7.8 MB, then
+ * kept on the device), and a second segmenter with no memory, for labelling a close-up round each hand (the labels
+ * of the whole picture are too coarse to tell a finger from the face behind it). Both run on the runtime the
+ * landmarkers already loaded; the segmenter's model is the one already on the device.
+ * @param {{ files: object, delegate: string }} lm what createLandmarkers returned
+ * @param {{ maxHands?: number, onProgress?: (received: number, total: number) => void }} [o]
+ * @returns {Promise<{ hands: HandLandmarker, close: ImageSegmenter }>}
+ */
+export async function createHandLandmarker(lm, { maxHands = 2, onProgress } = {}) {
+  const get = ([local, remote], report) => fetchCached([local], { onProgress: report }).catch(() => fetchCached([remote], { onProgress: report }));
+  const bytes = await get(MODELS.hands, onProgress);
+  const segBytes = await get(MODELS.segments);
+  const build = async (which) => {
+    const hands = await HandLandmarker.createFromOptions(lm.files, {
+      baseOptions: { modelAssetBuffer: bytes, delegate: which },
+      runningMode: 'VIDEO',
+      numHands: maxHands,
+      // not the low thresholds of the face: a hand that is not there would show the picture through the mask
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    const close = await ImageSegmenter.createFromOptions(lm.files, {
+      baseOptions: { modelAssetBuffer: segBytes, delegate: which },
+      runningMode: 'IMAGE',
+      outputCategoryMask: true,
+      outputConfidenceMasks: false,
+    });
+    const probe = blankCanvas();
+    hands.detectForVideo(probe, 1);
+    close.segment(probe).close?.();
+    return { hands, close };
+  };
+  try {
+    return await build(lm.delegate);
+  } catch (err) {
+    if (lm.delegate === 'CPU') throw err;
+    console.warn('[mask] hand landmarker: GPU delegate failed, using CPU:', err);
+    return build('CPU');
+  }
 }
