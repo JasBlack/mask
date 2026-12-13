@@ -132,7 +132,8 @@ select:hover{border-color:var(--muted)}
 
 /* ── toast (bottom right) ── */
 #toast{position:fixed;bottom:20px;right:20px;transform:translateY(8px);opacity:0;visibility:hidden;pointer-events:none;transition:transform .2s,opacity .2s,visibility .2s;
-  max-width:min(360px,calc(100vw - 40px));background:var(--panel);color:var(--text);border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:9px;padding:11px 15px;font-size:10px;box-shadow:0 8px 24px #0005;z-index:20}
+  max-width:min(360px,calc(100vw - 40px));background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px 15px;font-size:10px;box-shadow:0 8px 24px #0005;z-index:20}
+#toast::before{content:'';display:inline-block;flex:none;width:6px;height:6px;margin:0 9px 1px 0;border-radius:50%;vertical-align:middle;background:var(--accent);box-shadow:0 0 6px var(--accent)}
 #toast.visible{transform:none;opacity:1;visibility:visible}
 
 /* ── text that sits straight on the dot grid gets a soft patch of plain ground, so the dots fade out behind it ── */
