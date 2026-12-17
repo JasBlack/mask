@@ -381,12 +381,10 @@
           note.textContent = 'Nearly there: '; note.append(a, ' and you’re in.'); note.className = 'jb-pop-note ok'; mail.value = ''; go.disabled = false; return;
         }
         note.textContent = ''; note.className = 'jb-pop-note ok'; mail.value = '';
-        // double opt-in: Kit has just emailed them; the menu stays open until they press Got it
+        // double opt-in: Kit has just emailed them; the menu stays open until they click away
         const b = document.createElement('b'); b.textContent = 'Almost in.';
-        const line = document.createElement('span'); line.className = 'jb-okline'; line.textContent = 'I just sent you an email. Click “Yes, add me” to join the list.';
-        const got = document.createElement('button'); got.type = 'button'; got.className = 'jb-go jb-got'; got.textContent = 'Got it';
-        got.addEventListener('click', () => { open(false); btn.focus(); });
-        note.append(b, line, got);
+        const line = document.createElement('span'); line.className = 'jb-okline'; line.textContent = 'I just sent you an email. Click “Yes, add me” to confirm.';
+        note.append(b, line);
       } else { note.textContent = j.error || 'That didn’t work. Please try again in a moment.'; note.className = 'jb-pop-note err'; }
     } catch { note.textContent = 'That didn’t work. Try again, or join at jas.black.'; note.className = 'jb-pop-note err'; }
     go.disabled = false;
