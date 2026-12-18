@@ -13,6 +13,7 @@ import { Stage, IDENTITY_FIT } from './render/stage.js';
 import { satyr } from './masks/satyr.js';
 import { living } from './masks/living.js';
 import { scribble } from './masks/scribble.js';
+import { skin } from './masks/skin.js';
 import { helm } from './masks/helm.js';
 import { bag } from './masks/bag.js';
 import { loadGlbMask } from './masks/glb.js';
@@ -60,7 +61,7 @@ const prefs = store.load('prefs', {
   character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false,
 });
 const fits = store.load('fits', {});
-const masks = [living, scribble, satyr, helm, bag];
+const masks = [living, scribble, skin, satyr, helm, bag];
 
 const state = {
   kind: null, // 'camera' | 'file'
@@ -117,9 +118,9 @@ function applyFit({ quiet = false } = {}) {
   // (measuring the mask builds it: that waits until the tracker is ready, like the pictures)
   const gaps = tracker ? stage.coverageGaps() : [];
   els.coverage.classList.toggle('warn', gaps.length > 0);
-  els.coverage.textContent = gaps.length
-    ? `at this fit the mask does not reach ${gaps.join(', ')}. the cover under it still hides the face`
-    : 'at this fit the mask encloses a real head on every side';
+  els.coverage.textContent = currentMask().tight ? 'this mask places itself on your face. these move it away from there'
+    : gaps.length ? `at this fit the mask does not reach ${gaps.join(', ')}. the cover under it still hides the face`
+      : 'at this fit the mask encloses a real head on every side';
   if (!quiet) store.save('fits', fits);
   redraw();
 }
@@ -142,7 +143,7 @@ function swatch(m) {
 
 /** Draw each mask's picture, one at a time when the page is idle: building them holds the page for a while. */
 function drawThumbnails() {
-  const next = masks.find((m) => !m.thumb);
+  const next = masks.find((m) => !m.thumb && !waiting(m));
   if (!next) return;
   const idle = window.requestIdleCallback ?? ((f) => setTimeout(f, 50));
   idle(() => {
@@ -157,7 +158,7 @@ function renderMaskList() {
   for (const m of masks) {
     // before the tracker is ready, the pictures wait (they hold the page); a mask added later is drawn at once.
     // A mask drawn flat draws its own picture, quickly
-    if (!m.thumb && (tracker || m.thumbnail)) m.thumb = stage.thumbnail(m);
+    if (!m.thumb && (tracker || m.thumbnail) && !waiting(m)) m.thumb = stage.thumbnail(m);
     const b = document.createElement('button');
     b.className = 'tile';
     b.type = 'button';
@@ -181,6 +182,10 @@ function renderMaskList() {
   }
 }
 
+/** A mask whose own files are not here yet (the Second Skin's head is fetched the first time it is chosen). */
+const waiting = (m) => !!m.load && !m.ready;
+
+/** @returns {Promise<void> | undefined} for a mask that had to fetch something: done when it is on */
 function selectMask(id) {
   savePref('mask', id);
   const m = currentMask();
@@ -189,20 +194,52 @@ function selectMask(id) {
   els.maskHint.textContent = m.kind === 'glb' ? `${m.note.toLowerCase()}. size and place it under fit, on the right`
     : m.kind === 'rig' ? `${m.note.toLowerCase()}. it moves with your whole body`
       : m.flat ? flatHint()
-        : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
+        : m.tight ? tightHint()
+          : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
   els.maskColour.hidden = !m.colorable;
   els.maskFace.hidden = !m.faces;
-  // fitting by points lines up a 3D mask's eyes and mouth with the wearer's: a mask drawn flat is placed on them already
-  els.fitPoints.disabled = !!m.flat;
-  // a mask drawn flat hides the face by itself, so it has its own choice of cover (none, unless one is asked for)
-  stage.settings.underlay = prefs[underlayKey()];
-  setSeg(els.underlay, stage.settings.underlay);
+  showMaskFace();
+  // fitting by points lines up a 3D mask's eyes and mouth with the wearer's: a mask drawn flat, or one that lays
+  // itself on the face, is placed on them already
+  els.fitPoints.disabled = !!m.flat || !!m.tight;
+  // a mask that hides the face by itself has its own choice of cover (none, unless one is asked for). Until its
+  // files are here there is no mask: the face is covered meanwhile, whatever was chosen
+  stage.settings.underlay = waiting(m) ? 'pixelate' : prefs[underlayKey()];
+  setSeg(els.underlay, prefs[underlayKey()]);
   syncBody();
   applyFit({ quiet: true });
+  if (!waiting(m)) return undefined;
+  // (said only when it takes a while: after the first time the browser has it)
+  const slow = setTimeout(() => toast(`getting the ${m.name.toLowerCase()} ready: 4 mb the first time`), 1200);
+  return m.load().then(() => {
+    m.thumb = null;
+    if (currentMask() === m) selectMask(m.id); else renderMaskList();
+  }, (err) => {
+    console.error(err);
+    toast(`the ${m.name.toLowerCase()} did not load: ${String(err.message || err).toLowerCase()}`);
+    if (currentMask() === m) selectMask(masks[0].id);
+  }).finally(() => clearTimeout(slow));
 }
 
-/** Which saved choice of cover applies: masks drawn flat have their own. */
-const underlayKey = () => (currentMask().flat ? 'underlayFlat' : 'underlay');
+/** Which saved choice of cover applies: a mask that hides the face by itself (drawn flat, or lying on it) has its own. */
+const underlayKey = () => (currentMask().flat || currentMask().tight ? 'underlayFlat' : 'underlay');
+/** What a mask that lies on the face does, in words. */
+function tightHint() {
+  if (tracker?.kind === 'rtmw3d') return 'with this engine it follows the head but cannot lie on the face (that takes the face points of the mediapipe engine), so the head is covered under it';
+  return `it takes the shape of your own face over the first seconds and lies on it: lips, brows and jaw are where yours are. ${maskFaceOf(currentMask()) === 'cut'
+    ? 'your own eyes and mouth show through; they close over when your face cannot be read' : 'its eyes and mouth are its own, and move with yours'}`;
+}
+/** The choice of eyes and mouth as this mask has it: one that cannot leave them out draws them. */
+const maskFaceOf = (m) => (Array.isArray(m.faces) && !m.faces.includes(stage.settings.maskFace) ? 'drawn' : stage.settings.maskFace);
+/** The `eyes and mouth` keys for the mask that is on: only what it can do, said as it does it. */
+function showMaskFace() {
+  const m = currentMask();
+  for (const b of els.maskFaceSeg.querySelectorAll('button')) {
+    b.hidden = Array.isArray(m.faces) && !m.faces.includes(b.dataset.value);
+    if (b.dataset.value === 'drawn') b.title = m.tight ? 'Eyes and a mouth of its own, which move with yours' : 'Cartoon eyes and a mouth that move with yours';
+  }
+  setSeg(els.maskFaceSeg, maskFaceOf(m));
+}
 /** What a mask drawn flat does with the eyes and the mouth, in words. */
 function flatHint() {
   const face = stage.settings.maskFace;
@@ -214,7 +251,9 @@ function flatHint() {
 /** Whether the tracker follows whole bodies, and what the controls that depend on it say. */
 function syncBody() {
   const rig = currentMask().kind === 'rig';
-  const whole = rig || stage.settings.character === 'body';
+  // a mask that lies on the face is a mask for the head only: the figure's neck would come through it
+  const tight = !!currentMask().tight;
+  const whole = rig || (stage.settings.character === 'body' && !tight);
   // hands in front: for a mask on the head, where the real picture is (or will be laid under: the layer)
   const hands = stage.settings.handsFront && !whole && stage.settings.scene !== 'stage' && !!engines.hands;
   if (tracker) {
@@ -227,7 +266,9 @@ function syncBody() {
   els.handsFront.disabled = whole || stage.settings.scene === 'stage';
   els.handsHint.hidden = !stage.settings.handsFront || els.handsFront.disabled;
   setSeg(els.character, whole ? 'body' : 'head');
-  for (const b of els.character.querySelectorAll('button')) b.disabled = rig && b.dataset.value === 'head';
+  for (const b of els.character.querySelectorAll('button')) {
+    b.disabled = (rig && b.dataset.value === 'head') || (tight && b.dataset.value === 'body');
+  }
   const staged = stage.settings.scene === 'stage', screen = stage.settings.scene === 'layer';
   els.stageLook.hidden = els.skyRow.hidden = !staged;
   els.keyColour.hidden = !screen;
@@ -240,6 +281,7 @@ function syncBody() {
     : screen ? 'on a screen nothing of the real picture is shown, so there is nothing to cover'
     : whole ? 'the whole person is hidden under the figure too, so a gap never shows them. erase needs a camera that stays put'
       : currentMask().flat ? 'the scribble hides the face by itself. a cover hides the rest of the head under it as well'
+        : currentMask().tight ? 'the second skin lies on the face and hides it by itself; while the face cannot be read the head is covered anyway. a cover hides hair and the rest of the head as well'
         : 'the face is hidden under the mask too, so a gap never shows skin';
   els.bodyHint.textContent = rig ? 'a rigged character is sized by your trunk; build makes it bigger or smaller'
     : 'how thick the figure is. it is strung between your own joints, so it always has your height and reach';
@@ -419,6 +461,7 @@ async function useEngine(name) {
     tracker?.reset();
     next.reset();
     tracker = next;
+    if (currentMask().tight) els.maskHint.textContent = tightHint();
     tracker.failClosed = prefs.strict;
     await tracker.setMaxPeople(prefs.people);
     state.tracks = [];
@@ -1006,11 +1049,12 @@ els.maskColourPick.addEventListener('input', () => setMaskColor(els.maskColourPi
 /** The eyes and the mouth of a mask drawn flat: cut out, drawn, or none. */
 function setMaskFace(face, { save = true } = {}) {
   stage.settings.maskFace = face;
-  setSeg(els.maskFaceSeg, face);
+  showMaskFace();
   if (save) savePref('maskFace', face);
   for (const m of masks) if (m.faces) m.thumb = null;
   renderMaskList();
   if (currentMask().flat) els.maskHint.textContent = flatHint();
+  else if (currentMask().tight) els.maskHint.textContent = tightHint();
   if (stage.settings.scene === 'layer') els.sceneHint.textContent = screenHint();
   redraw();
 }
@@ -1085,7 +1129,7 @@ window.addEventListener('keydown', (e) => {
   } else if (key === 'e') runExport();
   else if (key === 'r') toggleRecord();
   else if (key === 'm') { if (state.kind) setMirror(!stage.settings.mirror); }
-  else if (key === 'b') { if (currentMask().kind !== 'rig') setCharacter(stage.settings.character === 'body' ? 'head' : 'body'); }
+  else if (key === 'b') { if (currentMask().kind !== 'rig' && !currentMask().tight) setCharacter(stage.settings.character === 'body' ? 'head' : 'body'); }
   else if (key === 'v') setScene({ camera: 'stage', stage: 'layer' }[stage.settings.scene] ?? 'camera');
   else if (key === 'f') document.querySelector('[data-action=fullscreen]').click();
   else if (key === 'escape') { if (state.calibrating) endCalibration(false); else showGuide(false); }

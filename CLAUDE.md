@@ -20,6 +20,10 @@ it never shared anything with the game.
   (`onnxruntime-web/webgpu`, WebGPU, else wasm) running RTMDet-nano (person boxes) and RTMW3D-L fp32 (133
   whole-body points with depth per person). Loaded only when chosen; models kept in Cache Storage
   (`mask-layer-models-v1`, a name kept from before the rename). MediaPipe still loads first and its segmenter serves both engines.
+- For the Second Skin mask (0.8.0), loaded only when it is first chosen: `public/models/gnm-head.bin` (4 MB), made
+  by `scripts/make-head.mjs` from Google's GNM head model (Apache 2.0; `gnm_openxr_head.npz`, 34 MB, downloaded
+  into `node_modules/.cache/mask/` and checked by its sha256). No model runs for it: it is fitted to MediaPipe's
+  face points by least squares.
 - Mediabunny for reading and writing video through WebCodecs (export and record). Not MediaRecorder.
 - Nothing loads from another host at run time. The MediaPipe wasm runtime and the models are copied or
   downloaded into `public/` by `scripts/fetch-assets.mjs` on `npm install`; fonts are in `src/fonts/`. ONNX
@@ -69,6 +73,13 @@ src/masks/tentacles.js        living tentacles for any mask: 12-point physics pe
 src/masks/lips.js             thin lips rebuilt every frame from the mouth expressions (the shape of the words)
 src/masks/scribble.js         the Scribble: a flat mask, the face scribbled out in marker strokes, any colour; the
                               wearer's eyes and mouth found in the picture (`faceFeatures`), cut out or drawn
+src/masks/skin.js             the Second Skin: the GNM head in the wearer's own shape, laid on the face every frame
+src/masks/skinFit.js          what lays it there: pose correction, face shape and expression by least squares on
+                              the frame's face points (no three.js; runs in Node too)
+src/masks/gnmHead.js          reads gnm-head.bin; which tracker score drives which of the head's 68 expressions
+scripts/make-head.mjs         gnm-head.bin from Google's .npz (run by fetch-assets.mjs)
+scripts/gnm/                  points.json (where MediaPipe's points sit on the GNM head; the alignment; which
+                              vertices are face), how it was made and measured (README.md), the scripts that made it
 src/export/exporter.js        frame-by-frame export, live recorder, both constant frame rate
 src/storage.js                localStorage under mask-v1.*, imported .glb files in IndexedDB
 src/files.js                  the big files (wasm runtime, models) downloaded once and kept in Cache Storage
@@ -140,6 +151,8 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
 - `SCENE=camera|stage|layer` and `SCREEN=green|blue|pink` before `export.mjs` set the scene and the layer's colour.
   As a layer it saves two files, the second next to the first with `-underneath` in its name; `UNDER=off` saves
   the layer alone.
+- For the Second Skin (mask id `skin`): `FACE=cut|drawn` sets its eyes and mouth too, and `COVER=off` before
+  `leak.mjs` is how it is meant to be judged (it has no cover under it by default).
 - `leak.mjs` marks what it found: the saved picture of a frame that showed real face has the shown pixels in green
   and the judge's face outline in white. Run it over the whole clip, not the first seconds (its last argument
   caps the frames): the Scribble's bare cheek in profile was only in the later turns.
@@ -206,6 +219,28 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   keyed over its underneath file with ffmpeg has the hand in front). The rtmw3d engine: shown in 9 of 9 frames
   with a hand (22 frames). The key in the page at desktop and phone width: on, off limits in whole body and on a
   stage, remembered after a reload.
+- Second Skin (0.8.0; the owner, on Google's GNM head model: "Can we use this to make the tool way better?",
+  "Build head mask", "i want to see if it can mean i can create better masks closer to the face"). The GNM head
+  pulled onto MediaPipe's face points every frame. Only two clips of it exist here, GNM's own demo clips (one person
+  each, 1280 x 720, 240 frames at 24: pulled faces, and a head turning through both profiles):
+  - How close, judged by GNM's own landmark model, which the fit never sees (`scripts/gnm/README.md`): 1.6 mm on
+    20 faces it had never seen, against 2.8 for the same head placed the way the other masks are; 1.8 against 4.5
+    on the turning clip.
+  - In the app: face-locked in 240 of 240 frames of both; what the fit leaves over 1.2 to 1.5 px (median); the
+    mask's own update 4.5 ms a frame on the processor. Seen frame by frame: lips, brows, lids and jaw on the
+    wearer's, both profiles; with `cut out` the real eyes, teeth and tongue in the holes.
+  - Leak test, `COVER=off FACE=drawn`: pulled faces 0 of 240 frames (worst 0.05% of the face outline). Turning:
+    6 of 240, all near full profile, a speck at the tip of the chin (worst 0.76%); every third frame with the hide
+    key on, 5 of 80 (worst 1.1%). The test flags two more (127, 129) at 100%: a face its judge finds in the blurred
+    background of that clip, where the tracker has a ghost too. It is not the mask.
+  - Export frames in = frames out: 240 of 240 for `drawn` and `cut out` on both clips; as a layer with `cut out`
+    both files 240, and keyed over its underneath file with ffmpeg the mask is on the face with the real eyes and
+    mouth in the holes.
+  - Face points taken away for 30 frames (as if the face could not be read): the head covered in pixel blocks under
+    a loose mask, tight again when they come back.
+  - In the page at desktop and phone width: its tile, ready 0.4 s after it is chosen (local), the colour row,
+    `cut out` and `drawn` only, its hints, fit by points and `whole body` off, all remembered after a reload. On a
+    stage and with `hands in front`: no errors.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -220,6 +255,14 @@ Known limits:
   and between fingers (numbers above). Things held in the hand and gloves stay behind the mask. A frame in which
   the hand tracker misses the hand (the first one as a hand comes in, fast movement) has the hand behind the
   mask. The forearm is a guess from the wrist. Head masks only: not with a whole-body figure, not on a stage.
+- The Second Skin keeps the shape of the wearer's face (that is what it is): it hides skin, not who somebody is,
+  and with `cut out` the real eyes and mouth are in the picture. Near full profile a speck of the chin's tip shows
+  and the far eye's lashes stand out past its edge. Without face points (turned further than the face tracker
+  reads, followed from the body, a hold, the rtmw3d engine) it is an ordinary loose head mask over a forced pixel
+  cover. The tracker has no signal for a tongue or puffed cheeks, so `drawn` shows neither. Ears, neck and hair are
+  not part of it. From close up the fill under it (`Stage._rim`) is seen as a flat, slightly darker band round the
+  jaw. Head only: no whole-body figure; on a stage it is a face floating at head height. As a layer its edge is cut
+  hard and comes out a little wavy at the forehead and the jaw.
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
@@ -236,6 +279,10 @@ Unverified:
   clip is a hand pasted over a video), on a real camera, with two hands, two people, a head in profile, a bare
   forearm or a real sleeve. Its speed on a graphics card: here the hand tracker and its close-up cost about 450
   ms a frame on the processor. Whether its edge flickers at full frame rate (eight frames in a row looked steady).
+- The Second Skin on anybody but the two people of GNM's demo clips: a beard, glasses, a child, strong make-up,
+  two people at once. On a real camera, a graphics card or a phone, and at full frame rate (whether the fit
+  trembles at 30 a second has not been seen: every check here stepped frame by frame). Record with it. The rtmw3d
+  engine with it (the loose mask and the forced cover are written for it; not run). The owner has not seen it yet.
 - A real camera and a real graphics card (so no real-time frame rate has been measured), Safari, phones. The rtmw3d
   engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. Nor
   has the Living Satyr's glow pass (about 25 ms a frame in software rendering here). The owner's
@@ -416,5 +463,47 @@ Unverified:
     shows after keying. On a stage and with a whole-body figure the key is disabled.
   - `tracker.wantSegments` does not depend on the key: hands bring their own close-ups (a second `ImageSegmenter`
     in image mode, `engines.hands.close`), so with the cover off the whole-picture segmenter stays off.
+
+- The Second Skin (`skin.js`, `skinFit.js`, `gnmHead.js`, `scripts/make-head.mjs`; 0.8.0). What is not obvious:
+  - Every other mask is placed by the head pose. This one is fitted in the picture: `SkinFit.step` moves and
+    shapes the head until its 429 known places (`scripts/gnm/points.json`) fall on this frame's face points, seen
+    through `view.root` (the pose as tracked). The mesh's own matrix is the correction of that pose, and it hangs
+    under `slot.fit` like any mask, so the fit sliders move it *away* from the face (the fit panel says so) and
+    fit by points is off.
+  - The shape of the face does not change, so it is gathered: each frame's equations are added up with that
+    frame's own unknowns (pose correction, expression) solved out of them, every frame for the first 120, every
+    third until `LEARN_FOR` (900), then held. A new head starts again. Expressions are pulled toward the
+    tracker's scores (`SCORES`, `fromScores` in `gnmHead.js`) before the points speak: what no point sees (the
+    inside of the mouth, the eyes' direction) follows the scores alone. Only points whose surface faces the camera
+    are used; one bad point pulls less (Huber).
+  - No face point lies under the jaw or before the ear, so the fit does not pin the mask's rim there. Three things
+    make it hide the face all the same: the skin is pushed 2 mm off the fitted face (`THICK`), the mask is solid
+    1.2 cm past the face (`SOLID` in `make-head.mjs`), and under it `Stage._rim` fills this frame's own face
+    outline in the mask's colour. Before the three the leak test showed 2 to 3.6% of the face in most frames.
+  - `_rim` reaches further toward the chin as the head turns from the lens (`RIM_CHIN`, `RIM_TURN`): in profile
+    the underside of the jaw comes into view. From the front that reach stood under the chin as a flat band, which
+    is why it goes by the turn. A larger reach (0.1) changed nothing: the speck left is the chin's tip, which the
+    tracker's outline ends before.
+  - The mask is the face, not the head (`cover` in `gnm-head.bin`, the fourth number of each vertex colour). The
+    whole GNM head looked wrong on a person: a bald skull inside the hair, the model's ears standing off the real
+    ones, a neck cut off. The edge fades (the skin's material is `transparent`); as a layer it is cut instead
+    (`view.solid`, `alphaTest`), because a faded edge on a key colour does not key.
+  - Vertex colours are light, not what is seen (three.js): an iris written as it should look came out pale and
+    dead. The clear front of the eye is drawn black and additive, so only its highlight is added.
+  - The eyeballs are turned in `skin.js` from the eye-look scores; GNM's own joints are not used.
+  - `gnm-head.bin` is kept in Cache Storage under `models/gnm-head.bin?v=2`. When its layout changes, raise
+    `VERSION` in `make-head.mjs` and that key together. `makeHead` skips the work when the file's `stamp` (the
+    version, the source, the constants and `points.json`) is unchanged.
+  - In `make-head.mjs` the distances over the skin are relaxed in a Float64Array. In float32 a stored sum compared
+    as shorter than itself for ever and the script never ended.
+  - While the head is being fetched (`def.ready === false`) `selectMask` holds the pixel cover on, and while a
+    track has no face points the stage forces it (`loose`): a face is never bare because this mask is not there.
+  - GNM's own landmark model (GLR) is not used at run time: 275 ms a frame on one thread. It was the teacher for
+    `points.json` and the judge of the numbers.
+  - GNM has a UV layout (`triangle_uvs`, `quad_uvs` in the .npz). It is not carried into `gnm-head.bin`. A painted
+    texture on this head, or a sculpt bound to its surface, is the way from here to masks made on it.
+  - `tracker.update(frame, w, h, timeMs)`. A script that leaves out the size gets `sizePx` NaN, and the first time
+    a cover is forced a canvas 0 wide ("drawImage ... a width or height of 0"). That was a scratch script's bug,
+    not the app's.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

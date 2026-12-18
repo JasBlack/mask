@@ -6,13 +6,20 @@
 // reaches the screen or a recording before its masks are on it.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { FOV_DEG, HEAD_PROXY, CANON } from '../tracking/canonical.js';
+import { FOV_DEG, HEAD_PROXY, CANON, FACE_OVAL } from '../tracking/canonical.js';
 import { FACE, HOLD } from '../tracking/headTracker.js';
 import { createPuppet } from '../body/puppet.js';
 import { Cover, HEAD_SHAPES, SPHERE, hull } from './cover.js';
 import { Scenery } from './scenery.js';
 import { Glow } from './bloom.js';
 import { Hands } from './hands.js';
+
+// Under a mask that lies on the face, the face's own outline is filled in the mask's colour, this much larger
+// (the judge of the leak test reads the same outline a few pixels differently); with holes for the eyes and the
+// mouth only a rim of it is, from the outline in to this much of it. Toward the chin (face point 152) it is
+// larger by up to RIM_CHIN more as the head turns from the lens: none while the face looks at it within the first
+// of RIM_TURN (the cosine of the angle between the two), all of it past the second
+const RIM = 1.04, RIM_INNER = 0.8, RIM_CHIN = 0.06, RIM_TURN = [0.9, 0.6], CHIN = 152;
 
 export const LOOKS = {
   none: 'none',
@@ -112,7 +119,7 @@ export class Stage {
   thumbnail(def, size = 176) {
     if (def.thumbnail) return def.thumbnail(this.settings.maskColor, size, this.settings.maskFace); // a mask drawn flat draws its own
     const made = def.create();
-    made.update?.({ dt: 0, time: 0, blend: {}, state: FACE, angVel: _v.set(0, 0, 0) });
+    made.update?.({ dt: 0, time: 0, blend: {}, state: FACE, angVel: _v.set(0, 0, 0), color: this.settings.maskColor, face: this.settings.maskFace });
     const holder = new THREE.Group();
     holder.add(made.object);
     holder.rotation.y = -0.35; // a little to one side, so horns and depth show
@@ -242,7 +249,8 @@ export class Stage {
     if (!w) return;
     this.time += dt;
     const rig = this.maskDef?.kind === 'rig';
-    const whole = rig || settings.character === 'body';
+    // (a mask that lies on the face is never worn with the whole-body figure: main.js keeps that key off)
+    const whole = rig || (settings.character === 'body' && !this.maskDef?.tight);
     const staged = settings.scene === 'stage';
 
     // ---- 3D: a mask on each head, and under it a body where one is wanted and tracked
@@ -262,7 +270,13 @@ export class Stage {
         slot.angVel.lerp(_v, 0.35);
       }
       (slot.lastQuat ??= new THREE.Quaternion()).copy(t.quat);
-      slot.mask?.update?.({ dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel, glow: settings.glow });
+      slot.mask?.update?.({
+        dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel, glow: settings.glow, color: settings.maskColor,
+        // for a mask that lays itself on the face (skin.js): this frame's own points, and how the head is seen.
+        // Holes for the wearer's own eyes and mouth only where the real picture is under the mask
+        track: t, face: staged ? 'drawn' : settings.maskFace,
+        view: { w, h, f: h / 2 / Math.tan((FOV_DEG * Math.PI) / 360), root: slot.root.matrix, solid: settings.scene === 'layer' },
+      });
 
       // the figure is posed in the camera's own space: undo last frame's move onto a stage first, because a rig
       // measures its bones in world space
@@ -333,6 +347,7 @@ export class Stage {
       // and the colour keyed out, it lands on the person. Holes cut in a flat mask stay empty, so the original shows
       octx.fillStyle = settings.keyColor;
       octx.fillRect(0, 0, w, h);
+      this._rim(tracks);
       octx.drawImage(this.gl, 0, 0, w, h);
       this._shine(camera);
       this._flat(camera, tracks, dt, { open: true });
@@ -356,8 +371,13 @@ export class Stage {
     } else {
       // the empty place is learned all the time, so `erase` has it when it is asked for; more often when it is on
       if (dt > 0 && (settings.underlay === 'erase' || this._learnTick++ % 5 === 0)) this.cover.learn(this.frame, tracks, whole, settings.margin);
-      this.cover.apply(octx, this.frame, tracks, { mode: settings.underlay, color: settings.underlayColor, margin: settings.margin, body: whole });
+      // A mask that lies on the face hides it by itself, but only while the face is read: followed from the pose
+      // alone (a profile, the body, a hold, the other engine) it is only near the face, so the head is covered
+      // whatever was chosen
+      const loose = this.maskDef?.tight && settings.underlay === 'off' && tracks.some((t) => !t.landmarks);
+      this.cover.apply(octx, this.frame, tracks, { mode: loose ? 'pixelate' : settings.underlay, color: settings.underlayColor, margin: settings.margin, body: whole });
     }
+    this._rim(tracks);
     octx.drawImage(this.gl, 0, 0, w, h);
     this._shine(camera);
     // (with the whole picture hidden there is nothing to show through a hole)
@@ -384,6 +404,52 @@ export class Stage {
     }
     octx.restore();
     this.report.hidden = blind;
+  }
+
+  /**
+   * Under a mask that lies on the face (skin.js): the outline of the face as this frame's own points give it, filled
+   * in the mask's colour. The mask is fitted to the face and can be a few millimetres short of its rim (the jaw and
+   * the cheek before an ear, which no face point pins down); whatever shows there is then this, not skin. It is what
+   * makes the mask hide the face by itself. With holes for the wearer's own eyes and mouth only the rim is filled.
+   */
+  _rim(tracks) {
+    const def = this.maskDef, { octx, w, h, settings } = this;
+    if (!def?.tight || def.ready === false || !settings.showMask) return;
+    const ring = settings.maskFace === 'cut';
+    octx.fillStyle = settings.maskColor;
+    for (const t of tracks) {
+      const lm = t.landmarks;
+      if (!lm) continue;
+      let cx = 0, cy = 0;
+      for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
+      cx = (cx / FACE_OVAL.length) * w; cy = (cy / FACE_OVAL.length) * h;
+      octx.beginPath();
+      // Turned away from the lens the underside of the jaw comes into view, and there the face points end before
+      // the skin does: the more the head is turned, the further the fill reaches toward the chin. Not from the
+      // front, where it would stand under the chin as a flat band.
+      _v.set(0, 0, 1).applyQuaternion(t.quat);
+      const facing = -_v.dot(t.pos) / (t.pos.length() || 1);
+      const turned = Math.min(1, Math.max(0, (RIM_TURN[0] - facing) / (RIM_TURN[0] - RIM_TURN[1])));
+      const chin = RIM_CHIN * turned * turned * (3 - 2 * turned);
+      let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
+      const ul = Math.hypot(ux, uy) || 1;
+      ux /= ul; uy /= ul;
+      for (const inner of ring ? [false, true] : [false]) {
+        FACE_OVAL.forEach((i, n) => {
+          const dx = lm[i].x * w - cx, dy = lm[i].y * h - cy;
+          const down = Math.max(0, (dx * ux + dy * uy) / (Math.hypot(dx, dy) || 1));
+          const k = inner ? RIM_INNER : RIM + chin * down * down;
+          const x = cx + dx * k, y = cy + dy * k;
+          if (n) octx.lineTo(x, y); else octx.moveTo(x, y);
+        });
+        octx.closePath();
+      }
+      octx.fill('evenodd');
+      // (a little darker than the mask: where it shows it reads as the mask's own edge, turned from the light)
+      octx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+      octx.fill('evenodd');
+      octx.fillStyle = settings.maskColor;
+    }
   }
 
   /**
@@ -489,7 +555,7 @@ export class Stage {
     slot.root.matrixWorldNeedsUpdate = true;
     slot.fit.visible = true;
     slot.guide.visible = true;
-    slot.mask?.update?.({ dt: 0, time: this.time, blend: {}, state: FACE, angVel: _v.set(0, 0, 0) });
+    slot.mask?.update?.({ dt: 0, time: this.time, blend: {}, state: FACE, angVel: _v.set(0, 0, 0), color: this.settings.maskColor });
     slot.group.position.set(0, 0, 0);
     if (slot.body) slot.body.object.visible = false;
     for (const [id, other] of this.slots) other.group.visible = id === 'calibration';
@@ -513,7 +579,7 @@ export class Stage {
 
   /** Does the fitted mask reach round a real head? A list of the sides where it falls short. */
   coverageGaps() {
-    if (!this.maskDef || this.maskDef.kind === 'rig' || this.maskDef.flat) return [];
+    if (!this.maskDef || this.maskDef.kind === 'rig' || this.maskDef.flat || this.maskDef.tight) return [];
     if (!this._maskBox) {
       // the mask's own extent, measured once per mask
       const probe = this.maskDef.create();

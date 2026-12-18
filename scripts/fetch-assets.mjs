@@ -3,6 +3,7 @@
 import { mkdir, copyFile, stat, writeFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { makeHead } from './make-head.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const wasmFrom = join(root, 'node_modules/@mediapipe/tasks-vision/wasm');
@@ -57,4 +58,13 @@ for (const [name, url] of Object.entries({ ...MODELS, ...ENGINE_MODELS })) {
     // in the browser. A published site must carry its own copy, so on CI it stops the build.
     if (process.env.CI) process.exitCode = 1;
   }
+}
+
+// the head the Second Skin mask is made of: cut down from Google's GNM head model (make-head.mjs)
+try {
+  console.log(`[assets] ${await makeHead()}`);
+} catch (err) {
+  console.warn(`[assets] could not make gnm-head.bin (${err.message}). Without it the Second Skin mask does not load.`);
+  console.warn('         Run "npm run assets" again later.');
+  if (process.env.CI) process.exitCode = 1;
 }

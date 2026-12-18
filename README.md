@@ -20,7 +20,10 @@ On the left:
   your whole body (Meshy's auto-rigged "biped" files included). Your own characters are remembered in this
   browser. `show character` off leaves only the cover. The `scribble` takes a colour (the swatches under
   the characters, or `+` for any colour) and has a choice for the `eyes and mouth`: `cut out` (holes, so your own
-  eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`.
+  eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`. The `second skin` lies on your own
+  face like a skin of one colour (see "How the second skin lies on your face" below); it takes a colour too, and
+  its eyes and mouth are `cut out` or `drawn` (its own eyes and teeth). It fetches its head (4 MB) the first time
+  it is chosen.
 - **Hands in front.** A mask is drawn over the picture, so a hand raised before your face goes under it. With
   `hands in front` on, your real hands are found in every frame and drawn again over the mask, so they pass in
   front of it. It works for a mask on the head, over the real picture and as a `layer` (there the hand's place is
@@ -42,8 +45,9 @@ On the left:
   covers all of a head: hair, beard, a bald scalp, ears, the back of the head in profile. In whole-body mode it
   covers the whole person. `erase` paints in the place as it looks with nobody there, learned as the video runs,
   so it needs a camera that stays put. `hide picture if a head is lost` hides everything whenever a head that was
-  just there cannot be found. The scribble hides the face by itself and keeps its own choice of cover, `none`
-  unless you pick one: your hair and neck stay in the picture.
+  just there cannot be found. The scribble and the second skin hide the face by themselves and keep their own
+  choice of cover, `none` unless you pick one: your hair and neck stay in the picture. (The second skin can only
+  lie on a face that is being read: while yours is not, your head is covered in pixels under it.)
 - **Save.** `export video` writes the file again with the character on every frame and carries the sound over
   (turn `keep sound` off if your voice matters). `record` saves the picture as you see it while it plays, with
   the video's sound if `keep sound` is on; a camera recording has no sound (the microphone is never asked for).
@@ -54,7 +58,7 @@ On the right:
 - **Fit.** Size, place, turn and stretch of a head mask, remembered per mask. Right-click a slider to put it
   back. `fit by points` shows three pins where your own eyes and mouth sit behind the mask; drag each onto that
   part of the mask and it is resized and moved to match. `head outline` draws a wire head, to see whether the mask
-  encloses it.
+  encloses it. The second skin places itself on your face; the sliders move it away from there.
 - **Body.** How thick the whole-body figure is, or how big a rigged character is.
 - **Tracking.** How far the cover reaches, how many people to cover (four unless you choose), the tracking
   engine (see below), and the tracking points.
@@ -187,7 +191,9 @@ A mask is a 3D model of a head in `.glb` format. Three levels, each building on 
 | 3 | The same, with an idle animation in the file | Hair, tentacles and so on move on their own (the first animation in the file loops). |
 
 A flat picture wrapped onto the face (the classic "face paint" filter) is deliberately not offered: it keeps the
-shape of your face and disappears in profile, so it does not hide anyone.
+shape of your face and disappears in profile, so it does not hide anyone. The Second Skin is the nearest thing
+here. It stays on in profile and covers the skin, but it keeps the shape of your face on purpose: read its section
+below before you use it to hide who you are.
 
 ### From a character sheet to a mask
 
@@ -231,9 +237,44 @@ to look for how a mask is driven by expression.
   where yours do, brows, and a mouth drawn from the outline of your own lips in that frame, made larger: it opens,
   closes and rounds with the words, with teeth and a tongue when it is wide) or left out. **Cut out shows your real eyes and
   mouth**: people who know you may recognise you by them. Drawn and none show nothing of the face.
+- **Second Skin** (`skin.js`): a skin of one colour that lies on your own face. See the next section.
 - **Iridescent Satyr** (`satyr.js`): the first procedural stand-in for the character sheet, everything still.
 - **Chrome Helm** (`helm.js`): the simplest closed cover.
 - **Paper Bag** (`bag.js`): a drawn face that blinks and talks.
+
+### How the second skin lies on your face
+
+Every other mask is a model of a head placed where the tracker says your head is, and made large enough to
+contain it. The Second Skin is a model of *a face* that is given the shape of *your* face and laid on it, so its
+lips are where your lips are, its brows where your brows are, and its jaw opens with yours. It is the test of how
+close a mask can sit, and the base closer masks can be made on.
+
+- **The head** is Google's GNM (Apache 2.0): a head with eyes, teeth and a tongue that can take any face's
+  proportions (24 directions of face shape are used here) and 68 expressions. It comes as bare geometry; here it
+  is one colour with a soft shine. `scripts/make-head.mjs` cuts it from 34 MB to the 4 MB the mask fetches.
+- **The fit** (`src/masks/skinFit.js`). The tracker reports 478 points on your face in every frame. 429 of them
+  have a known place on this head, so in every frame the head is turned, shaped and given an expression until
+  those places fall on the points. Your face's shape is gathered over the first seconds and then kept. No extra
+  model runs; it costs a few milliseconds a frame.
+- **How close.** Judged by a second landmark model that the fit never sees: on 20 faces it had never seen the
+  surface lies 1.6 mm from the face (median), against 2.8 mm for the same head placed the way the other masks are;
+  on a head turning through both profiles 1.8 mm against 4.5.
+- **The mask is the face, not the head.** It is whole over the face and thins out to nothing round it: the skull
+  would sit inside your hair, and nothing follows ears or a neck.
+- **Eyes and mouth.** `drawn`: the head's own eyes (they look where yours look), teeth and tongue. `cut out`:
+  holes, and your own eyes and mouth show through them. The holes are the model's own lids and lips, which lie on
+  yours. They close whenever your face cannot be read.
+- **What it hides, and what it does not.** It covers your skin: with `drawn` and no cover under it, nothing of
+  the face showed in any of 240 frames of pulled faces. On 240 frames of a head turning through both profiles, a
+  speck at the tip of the chin showed in 6, all near full profile (under 1% of the face's outline); there the
+  lashes of the far eye can stand out past the mask's edge too. It
+  does **not** hide the shape of your face, which is the point of it: your profile, your jaw and your proportions
+  are all still there, in one colour, and people who know you may recognise them. With `cut out` your real eyes
+  and mouth are in the picture as well. To hide who you are, use a mask that contains the head, or put a cover
+  under this one.
+- **When your face cannot be read** (turned away, too far off, the `rtmw3d` engine, which has no such points) it
+  cannot lie on anything: it follows the head like any other mask, and your head is covered in pixels under it.
+- **Head only.** `whole body` is off while it is chosen: the figure's neck would come through a mask this close.
 
 ### How the lips follow your words
 
@@ -277,7 +318,7 @@ static site to `dist/`. The camera needs `https://` or `localhost`.
 
 It is a static site with no server side. Published, it still does all its work in the visitor's browser: the
 page, the tracker and the models are downloaded once (about 31 MB compressed, then kept on the device; the `rtmw3d`
-engine another 235 MB, only if it is chosen), and no video goes back. You can open a video or start the camera
+engine another 235 MB and the second skin's head another 4 MB, each only if it is chosen), and no video goes back. You can open a video or start the camera
 straight away; the picture stays hidden until the tracker is ready.
 
 Every push to `main` is built and published by `.github/workflows/pages.yml`. The repository needs, once:
@@ -293,4 +334,5 @@ turning, and the entry for the card generator.
 
 MIT licence with the Commons Clause (see `LICENSE`): free to use, including on commercial work, but not to be sold or built into a paid product. Fonts: Archivo and IBM Plex Mono, SIL Open Font License (`public/LICENSES/`). The `rtmw3d` engine's
 models are OpenMMLab's RTMDet and RTMW3D (Apache-2.0), as ONNX exports by bukuroo and RabbitDaisuke on Hugging
-Face; they run on ONNX Runtime Web (MIT).
+Face; they run on ONNX Runtime Web (MIT). The Second Skin's head is made from Google's GNM head model (Apache-2.0,
+`public/LICENSES/Apache-2.0-GNM.txt`, which also says what was changed).
