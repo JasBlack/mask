@@ -16,6 +16,8 @@
 import * as THREE from 'three';
 import { loadHead, fromScores } from './gnmHead.js';
 import { SkinModel, SkinFit } from './skinFit.js';
+import { buildTentacles, createTentacles, K as POINTS } from './tentacles.js';
+import { HEAD_PROXY } from '../tracking/canonical.js';
 
 const LOOK_SIDE = 28 * Math.PI / 180; // how far an eye turns to the side at a full score, and up or down
 const LOOK_UP = 20 * Math.PI / 180;
@@ -26,6 +28,70 @@ const LEARN_FOR = 900; // frames the shape of the face is gathered from; after t
 // tongue, inside of the mouth, the socket behind an eye. Skin is 1: the material's own colour. (Light, not what is
 // seen: a fifth of the light is already a mid grey.)
 const PARTS = [[1, 1, 1], [0.8, 0.79, 0.76], [0.045, 0.03, 0.022], [0.003, 0.003, 0.003], [0, 0, 0], [0.78, 0.76, 0.68], [0.3, 0.07, 0.08], [0.36, 0.09, 0.1], [0.03, 0.008, 0.01], [0.05, 0.02, 0.02]];
+
+// ---- a beard of living tentacles (tentacles.js), for a wearer whose own beard the mask's face does not cover
+// The line of the jaw on the head at rest, from the chin to under one ear (head space, cm; the other side mirrors it)
+const JAW = [[0, -9.0, 4.2], [1.8, -8.7, 3.9], [3.3, -7.3, 3.2], [4.8, -6.0, 2.1], [6.0, -4.8, 0.0]];
+// Three rows of them: how many, how far in toward the middle each row is, and how far down and back from the jaw
+const ROWS = [[13, 1, 0, 0], [10, 0.74, -0.7, -1.7], [7, 0.5, -1.0, -3.3]];
+const BEARD_LOOKS = {
+  tube: { roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3 },
+  sucker: { roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.15 },
+};
+const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** A random number source that gives the same beard every time. */
+function dice(seed) {
+  return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** Where on the head each tentacle of the beard grows from: the vertex of the mask's own skin nearest each place. */
+function jawRoots(head) {
+  const P = head.positions, V = head.vertices, out = [];
+  const at = (u) => {
+    const a = Math.min(0.9999, Math.abs(u)) * (JAW.length - 1), k = Math.floor(a), f = a - k;
+    return [Math.sign(u) * (JAW[k][0] + (JAW[k + 1][0] - JAW[k][0]) * f), JAW[k][1] + (JAW[k + 1][1] - JAW[k][1]) * f, JAW[k][2] + (JAW[k + 1][2] - JAW[k][2]) * f];
+  };
+  ROWS.forEach(([n, inward, dy, dz], row) => {
+    for (let j = 0; j < n; j++) {
+      const u = (-1 + (2 * j) / (n - 1)) * 0.97, [x, y, z] = at(u);
+      const want = [x * inward, y + dy, z + dz];
+      let vertex = -1, near = Infinity;
+      for (let i = 0; i < V; i++) {
+        if (head.part[i] !== 0 || head.cover[i] !== 255) continue;
+        const d = (P[i * 3] - want[0]) ** 2 + (P[i * 3 + 1] - want[1]) ** 2 + (P[i * 3 + 2] - want[2]) ** 2;
+        if (d < near) { near = d; vertex = i; }
+      }
+      out.push({ vertex, u, row });
+    }
+  });
+  return out;
+}
+
+/** The beard's tentacles at rest. Their skin is white: the material gives them the mask's colour (see `tint`). */
+function beardSpecs(head, roots) {
+  const P = head.positions, rand = dice(7), white = new THREE.Color(1, 1, 1);
+  return roots.map(({ vertex, u, row }, i) => {
+    const side = Math.abs(u), th = u * 80 * Math.PI / 180;
+    const outward = new THREE.Vector3(Math.sin(th), 0, Math.cos(th)), lat = new THREE.Vector3(Math.cos(th), 0, -Math.sin(th));
+    // (a little inside the skin, so it grows out of it)
+    const root = new THREE.Vector3(P[vertex * 3], P[vertex * 3 + 1], P[vertex * 3 + 2]).addScaledVector(outward, -0.35).add(new THREE.Vector3(0, 0.3, 0));
+    const length = (23 - 8 * side ** 1.3 - 2.2 * row) * (0.88 + 0.24 * rand());
+    const roll = 1.2 + 0.9 * rand(), wave = 0.3 + 0.22 * rand(), turns = 13 + 7 * rand(), phase = rand() * 6.28;
+    const tip = 0.5 + 0.12 * rand();
+    return {
+      root, dir: outward.clone().multiplyScalar(0.55 - 0.15 * row).add(new THREE.Vector3(0, -1, 0)).normalize(), axis: lat,
+      length,
+      // a slow wave all the way down; the tip rolls in on itself
+      curl: (t) => 0.05 * Math.sin(t * turns * 0.5 + phase) + roll * ramp(0.5, 1, t) * 0.55,
+      lean: (t) => wave * Math.sin(t * turns + phase),
+      r0: 1.55 - 0.18 * row + (rand() - 0.5) * 0.3, rTip: 0.13, power: 0.75, flare: -0.45,
+      color: white, tipColor: new THREE.Color(tip, tip, tip), rootColor: white,
+      glow: white, glowAmount: 0.8 + 0.4 * rand(), stripe: rand() * 6.28, stripeWidth: 0.11, dashes: rand() < 0.35 ? 0 : 4 + Math.floor(rand() * 6), bulge: 0.1,
+      suckers: i % 3 === 0 ? 6 : 0, suckerSize: 0.3, suckerGlow: 0.5,
+      stiff0: 0.7, stiff1: 0.3, gravity: 0.3, writhe: 0.55 + 0.35 * rand(), damp: 0.93, collide: true,
+    };
+  });
+}
 
 let shared = null; // the head, once fetched: what every copy of the mask is made from
 
@@ -77,6 +143,33 @@ function create() {
   const centres = new Float32Array(head.eyeCentres);
   let colour = '', calls = 0, hard = false;
 
+  // The beard of tentacles: made the first time it is asked for. Each tentacle rides on its own vertex of the jaw,
+  // so the beard follows the chin as the mouth opens and takes the wearer's own jaw line as the face's shape is
+  // learnt. It hangs under the mesh, which carries the correction of the pose.
+  let beard = null, beardColour = '';
+  function grow() {
+    const roots = (shared.roots ??= jawRoots(head));
+    const assets = buildTentacles(beardSpecs(head, roots));
+    const made = createTentacles(assets, BEARD_LOOKS, HEAD_PROXY);
+    mesh.add(made.object);
+    return { ...made, assets, roots, rest: assets.rest.slice() };
+  }
+  /** The beard in the mask's colour: its skin, its suckers lighter, its light lighter still. */
+  function tint(color) {
+    beardColour = color;
+    const [tubes, cups] = beard.object.children;
+    tubes.material.color.set(color);
+    const pale = new THREE.Color(color).lerp(new THREE.Color(1, 1, 1), 0.45);
+    cups?.material.color.copy(pale);
+    const light = new THREE.Color(color).lerp(new THREE.Color(1, 1, 1), 0.6);
+    for (const g of [beard.assets.geo, beard.assets.suckers]) {
+      const a = g?.attributes.aGlow;
+      if (!a) continue;
+      for (let i = 0; i < a.count; i++) a.setXYZ(i, light.r, light.g, light.b);
+      a.needsUpdate = true;
+    }
+  }
+
   /** The head at rest in the shape learnt so far (only when the shape has moved: it is the costly part). */
   function reshape() {
     let moved = 0;
@@ -102,7 +195,7 @@ function create() {
    *   the lens, and where the head is; `solid` for an edge that is cut, not thinned out (a layer to be keyed)
    * @param {string} [o.face] 'cut': holes for the wearer's own eyes and mouth, while the face points say where they are
    */
-  function update({ dt = 0, blend = {}, track = null, view = null, color = '#c9c9d1', face = 'drawn' }) {
+  function update({ dt = 0, time = 0, blend = {}, angVel = null, glow = 1, track = null, view = null, color = '#c9c9d1', face = 'drawn', tentacles = false }) {
     if (color !== colour) { colour = color; materials[0].color.set(color); materials[1].color.set(color); }
     if (!!view?.solid !== hard) {
       hard = !!view?.solid;
@@ -184,6 +277,21 @@ function create() {
       0, 0, 0, 1,
     );
     mesh.matrixWorldNeedsUpdate = true;
+
+    // the beard of tentacles: each one's resting shape moved with its own place on the jaw, then the physics
+    if (tentacles && !beard) beard = grow();
+    if (beard) {
+      beard.object.visible = !!tentacles;
+      if (tentacles) {
+        if (beardColour !== color) tint(color);
+        const rest = beard.assets.rest, at = beard.rest;
+        beard.roots.forEach(({ vertex }, i) => {
+          const j = vertex * 3, dx = p[j] - head.positions[j], dy = p[j + 1] - head.positions[j + 1], dz = p[j + 2] - head.positions[j + 2];
+          for (let k = 0, o = i * POINTS * 3; k < POINTS; k++, o += 3) { rest[o] = at[o] + dx; rest[o + 1] = at[o + 1] + dy; rest[o + 2] = at[o + 2] + dz; }
+        });
+        beard.update({ dt, time, blend, angVel, glow });
+      }
+    }
   }
   update({});
   // its size is the face's, not the whole head's (the head's other vertices are there, but nothing is drawn of them)
@@ -193,7 +301,7 @@ function create() {
   geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
   return {
     object: root, update, fit,
-    dispose() { geometry.dispose(); for (const m of materials) m.dispose(); },
+    dispose() { geometry.dispose(); for (const m of materials) m.dispose(); beard?.dispose(); beard?.assets.geo.dispose(); beard?.assets.suckers?.dispose(); },
   };
 }
 

@@ -12,6 +12,7 @@
 // A saved picture of a frame that showed real face has the shown pixels in green and the judge's outline in white.
 // FACE=cut|drawn|none sets the Scribble's eyes and mouth (cut shows the wearer's own, so it is expected to fail), and
 // COVER=off runs with no cover under the mask, to check a mask that is meant to hide the face by itself.
+// HAIR=paint|hood|dye sets what the Second Skin does with the wearer's hair and beard, TENTACLES=on its tentacle beard.
 // HANDS=on turns `hands in front` on: on a clip with no hand before the face nothing of the face may show for it
 // (a hand that really is before the face is reported, as it is shown).
 // Needs "npm run build" and "npm run preview" (port 5421).
@@ -30,6 +31,8 @@ await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__mask.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
 await page.evaluate((id) => window.__mask.selectMask(id), mask);
 if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
+if (process.env.HAIR) await page.evaluate((v) => window.__mask.setSkinHair(v), process.env.HAIR);
+if (process.env.TENTACLES === 'on') await page.evaluate(() => window.__mask.setSkinTentacles(true));
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
 if (process.env.HANDS === 'on') {

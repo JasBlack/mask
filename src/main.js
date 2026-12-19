@@ -39,7 +39,7 @@ const els = {
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), keyColour: $('key-colour'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
   skyRow: $('sky-row'), skyOpen: $('sky-open'), skyClear: $('sky-clear'), skyInput: $('sky-input'),
   build: $('build'), buildVal: $('build-val'), bodyHint: $('body-hint'),
-  maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'), maskFace: $('mask-face'), maskFaceSeg: $('mask-face-seg'),
+  maskColour: $('mask-colour'), maskColourPick: $('mask-colour-pick'), maskFace: $('mask-face'), maskFaceSeg: $('mask-face-seg'), skinHair: $('skin-hair'), skinHairSeg: $('skin-hair-seg'), skinTentacles: $('skin-tentacles'),
   waiting: $('waiting'), waitingText: $('waiting-text'),
 };
 const exportKeys = all('[data-do=export]');
@@ -58,7 +58,7 @@ stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage
 
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false,
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false, skinHair: 'off', skinTentacles: false,
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, skin, satyr, helm, bag];
@@ -198,6 +198,7 @@ function selectMask(id) {
           : 'drop a .glb anywhere: a head model, or a rigged character that moves with the whole body';
   els.maskColour.hidden = !m.colorable;
   els.maskFace.hidden = !m.faces;
+  els.skinHair.hidden = !m.tight;
   showMaskFace();
   // fitting by points lines up a 3D mask's eyes and mouth with the wearer's: a mask drawn flat, or one that lays
   // itself on the face, is placed on them already
@@ -226,9 +227,17 @@ const underlayKey = () => (currentMask().flat || currentMask().tight ? 'underlay
 /** What a mask that lies on the face does, in words. */
 function tightHint() {
   if (tracker?.kind === 'rtmw3d') return 'with this engine it follows the head but cannot lie on the face (that takes the face points of the mediapipe engine), so the head is covered under it';
+  const hair = stage.settings.scene === 'stage' ? '' : HAIR_HINTS[stage.settings.skinHair] ?? HAIR_HINTS.off;
   return `it takes the shape of your own face over the first seconds and lies on it: lips, brows and jaw are where yours are. ${maskFaceOf(currentMask()) === 'cut'
-    ? 'your own eyes and mouth show through; they close over when your face cannot be read' : 'its eyes and mouth are its own, and move with yours'}`;
+    ? 'your own eyes and mouth show through; they close over when your face cannot be read' : 'its eyes and mouth are its own, and move with yours'}${hair}`;
 }
+/** What happens to the rest of the head under a mask that lies on the face, in words. */
+const HAIR_HINTS = {
+  off: '. hair, beard and ears stay as they are',
+  paint: '. hair, beard, scalp and ears are painted over in its colour',
+  hood: '. hair, beard, scalp and ears go under one smooth shape in its colour',
+  dye: '. hair and beard stay, in its colour: they can still be recognised. scalp and ears are painted over',
+};
 /** The choice of eyes and mouth as this mask has it: one that cannot leave them out draws them. */
 const maskFaceOf = (m) => (Array.isArray(m.faces) && !m.faces.includes(stage.settings.maskFace) ? 'drawn' : stage.settings.maskFace);
 /** The `eyes and mouth` keys for the mask that is on: only what it can do, said as it does it. */
@@ -261,7 +270,9 @@ function syncBody() {
     tracker.hander = engines.hands;
     tracker.wantHands = hands;
     // the segmenter only matters while something real is being covered (hands get close-ups of their own)
-    tracker.wantSegments = stage.settings.scene === 'camera' && stage.settings.underlay !== 'off';
+    // (and while the rest of the head is painted under a mask that lies on the face: also for a layer)
+    const painted = tight && stage.settings.skinHair !== 'off' && stage.settings.scene !== 'stage';
+    tracker.wantSegments = (stage.settings.scene === 'camera' && stage.settings.underlay !== 'off') || painted;
   }
   els.handsFront.disabled = whole || stage.settings.scene === 'stage';
   els.handsHint.hidden = !stage.settings.handsFront || els.handsFront.disabled;
@@ -270,6 +281,9 @@ function syncBody() {
     b.disabled = (rig && b.dataset.value === 'head') || (tight && b.dataset.value === 'body');
   }
   const staged = stage.settings.scene === 'stage', screen = stage.settings.scene === 'layer';
+  // (on a stage there is no real hair to paint)
+  for (const b of els.skinHairSeg.querySelectorAll('button')) b.disabled = staged;
+  if (tight) els.maskHint.textContent = tightHint();
   els.stageLook.hidden = els.skyRow.hidden = !staged;
   els.keyColour.hidden = !screen;
   els.layerRow.hidden = !screen;
@@ -1060,6 +1074,26 @@ function setMaskFace(face, { save = true } = {}) {
 }
 bindSeg(els.maskFaceSeg, (v) => setMaskFace(v));
 
+/** The wearer's hair and beard under a mask that lies on the face: bare, painted flat, under a smooth shape, dyed. */
+function setSkinHair(look, { save = true } = {}) {
+  stage.settings.skinHair = look;
+  setSeg(els.skinHairSeg, look);
+  if (save) savePref('skinHair', look);
+  if (currentMask().tight) els.maskHint.textContent = tightHint();
+  syncBody(); // (it needs the picture's labels)
+  // a video standing still was tracked without them: its picture is read again
+  if (look !== 'off' && state.kind === 'file' && els.video.paused && !state.manual && !state.tracks?.segments) tick();
+}
+bindSeg(els.skinHairSeg, (v) => setSkinHair(v));
+/** A beard of living tentacles on such a mask. */
+function setSkinTentacles(on, { save = true } = {}) {
+  setPressed(els.skinTentacles, on);
+  stage.settings.skinTentacles = on;
+  if (save) savePref('skinTentacles', on);
+  redraw();
+}
+bindToggle(els.skinTentacles, (on) => setSkinTentacles(on));
+
 els.glow.addEventListener('input', () => {
   stage.settings.glow = Number(els.glow.value);
   els.glowVal.textContent = stage.settings.glow.toFixed(2);
@@ -1190,6 +1224,8 @@ async function init() {
   els.look.value = prefs.look;
   setMaskColor(prefs.maskColor, { save: false });
   setMaskFace(['cut', 'drawn', 'none'].includes(prefs.maskFace) ? prefs.maskFace : 'cut', { save: false });
+  setSkinHair(['off', 'paint', 'hood', 'dye'].includes(prefs.skinHair) ? prefs.skinHair : 'off', { save: false });
+  setSkinTentacles(!!prefs.skinTentacles, { save: false });
   els.glow.value = prefs.glow;
   paintRange(els.glow);
   els.glowVal.textContent = Number(prefs.glow).toFixed(2);
@@ -1225,7 +1261,7 @@ async function init() {
   describe();
   // for the test scripts and for poking at from the console
   window.__mask = {
-    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setScene, setKeyColour, setHandsFront, engines, startCalibration, endCalibration, pinAt,
+    stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setSkinHair, setSkinTentacles, setScene, setKeyColour, setHandsFront, engines, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)

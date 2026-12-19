@@ -33,7 +33,7 @@
 </head>
 <!-- A console-layout JAS.BLACK tool: title and status lights, transport, view keys;
      source, mask, cover and save on the left, the stage, fit and tracking on the right. Always the full console. -->
-<body data-ui="dark" data-tool="mask" data-version="0.8.0">
+<body data-ui="dark" data-tool="mask" data-version="0.9.0">
 
 <header class="topbar">
   <div class="hl">
@@ -129,6 +129,18 @@
           <button type="button" aria-pressed="true" data-value="cut" title="Holes: your own eyes and mouth show through">cut out</button>
           <button type="button" aria-pressed="false" data-value="drawn" title="Cartoon eyes and a mouth that move with yours">drawn</button>
           <button type="button" aria-pressed="false" data-value="none" title="The whole face scribbled out">none</button>
+        </div>
+      </div>
+      <div class="control mask-colour" id="skin-hair" hidden>
+        <span class="control-top"><span>hair and beard</span></span>
+        <div class="seg" role="group" aria-label="Your hair and beard under the mask" id="skin-hair-seg">
+          <button type="button" aria-pressed="true" data-value="off" title="Left as they are: the mask covers your face only">bare</button>
+          <button type="button" aria-pressed="false" data-value="paint" title="Hair, beard, scalp and ears painted flat in the mask's colour">flat</button>
+          <button type="button" aria-pressed="false" data-value="hood" title="Hair, beard, scalp and ears under one smooth shape in the mask's colour, lit like the mask">smooth</button>
+          <button type="button" aria-pressed="false" data-value="dye" title="Hair and beard kept, in the mask's colour; scalp and ears painted">dyed</button>
+        </div>
+        <div class="keys-row">
+          <button type="button" class="key toggle" id="skin-tentacles" aria-pressed="false" title="A beard of tentacles that hang from the jaw, swing with your head and wiggle as you talk">tentacle beard</button>
         </div>
       </div>
       <div class="seg" role="group" aria-label="How much of the person the character covers" id="character" style="margin-top:9px">

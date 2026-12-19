@@ -28,7 +28,7 @@ export function parseHead(bytes) {
 let loading = null;
 /** The head, fetched once (4 MB) and kept on the device with the other big files. */
 export function loadHead(onProgress) {
-  return (loading ??= fetchCached(['models/gnm-head.bin'], { key: 'models/gnm-head.bin?v=2', onProgress })
+  return (loading ??= fetchCached(['models/gnm-head.bin'], { key: 'models/gnm-head.bin?v=3', onProgress })
     .then(parseHead)
     .catch((err) => { loading = null; throw err; }));
 }

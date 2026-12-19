@@ -23,7 +23,11 @@ On the left:
   eyes and mouth show), `drawn` (cartoon ones that move with yours) or `none`. The `second skin` lies on your own
   face like a skin of one colour (see "How the second skin lies on your face" below); it takes a colour too, and
   its eyes and mouth are `cut out` or `drawn` (its own eyes and teeth). It fetches its head (4 MB) the first time
-  it is chosen.
+  it is chosen. It covers your face only, so it has keys for the rest of your head, `hair and beard`: `bare` (left
+  as they are), `flat` (hair, beard, scalp and ears painted in the mask's colour), `smooth` (the same, rounded and
+  lit like the mask, so the head reads as one piece) or `dyed` (hair and beard kept, in the mask's colour; scalp
+  and ears painted). `tentacle beard` hangs a beard of tentacles from its jaw: they swing with your head and
+  wiggle as you talk.
 - **Hands in front.** A mask is drawn over the picture, so a hand raised before your face goes under it. With
   `hands in front` on, your real hands are found in every frame and drawn again over the mask, so they pass in
   front of it. It works for a mask on the head, over the real picture and as a `layer` (there the hand's place is
@@ -46,8 +50,9 @@ On the left:
   covers the whole person. `erase` paints in the place as it looks with nobody there, learned as the video runs,
   so it needs a camera that stays put. `hide picture if a head is lost` hides everything whenever a head that was
   just there cannot be found. The scribble and the second skin hide the face by themselves and keep their own
-  choice of cover, `none` unless you pick one: your hair and neck stay in the picture. (The second skin can only
-  lie on a face that is being read: while yours is not, your head is covered in pixels under it.)
+  choice of cover, `none` unless you pick one: your hair and neck stay in the picture (for the second skin, see
+  its `hair and beard` keys). (The second skin can only lie on a face that is being read: while yours is not, your
+  head is covered in pixels under it.)
 - **Save.** `export video` writes the file again with the character on every frame and carries the sound over
   (turn `keep sound` off if your voice matters). `record` saves the picture as you see it while it plays, with
   the video's sound if `keep sound` is on; a camera recording has no sound (the microphone is never asked for).
@@ -260,18 +265,33 @@ close a mask can sit, and the base closer masks can be made on.
   surface lies 1.6 mm from the face (median), against 2.8 mm for the same head placed the way the other masks are;
   on a head turning through both profiles 1.8 mm against 4.5.
 - **The mask is the face, not the head.** It is whole over the face and thins out to nothing round it: the skull
-  would sit inside your hair, and nothing follows ears or a neck.
+  would sit inside your hair, and nothing follows ears or a neck. The model's ears are no part of it (in 0.8.0 their
+  fronts were, and on a real camera they stood off beside the head as two see-through fins).
+- **Hair and beard** (`Cover.skin` in `src/render/cover.js`). A long beard, a bald scalp and ears are not face, so
+  the bare mask leaves them in the picture. The picture's own labels (hair, face skin, body skin, from the
+  segmenter that also serves the covers) say where the rest of your head is: whatever hangs together with your
+  face, within reach of your head, holes filled. `flat` paints that in the mask's colour. `smooth` paints it
+  rounded: the shape is treated as a cushion and lit from the upper left like the mask, so head and mask read as
+  one piece. `dyed` paints skin (scalp, ears, neck under the beard) and shows your real hair and beard in the
+  mask's colour, strands and all. The fill is a flat shape in the picture, not a 3D head: it has no depth, and its
+  edge is the segmenter's, soft and a little rounded. It costs about 8 ms a frame on a processor (20 for `dyed`).
+  As a layer it is part of the layer. On a stage there is nothing real to paint, so the keys are off.
+- **Tentacle beard.** Thirty tentacles in three rows along the mask's own jaw line, in the mask's colour, each
+  riding on its own point of the jaw: they follow the chin as your mouth opens, swing and lag as the head moves,
+  and writhe more while you talk (`src/masks/tentacles.js`, the same as the Living Satyr's). They hang in front
+  of a real beard but do not hide all of it by themselves: use them with `flat`, `smooth` or `dyed`.
 - **Eyes and mouth.** `drawn`: the head's own eyes (they look where yours look), teeth and tongue. `cut out`:
   holes, and your own eyes and mouth show through them. The holes are the model's own lids and lips, which lie on
   yours. They close whenever your face cannot be read.
 - **What it hides, and what it does not.** It covers your skin: with `drawn` and no cover under it, nothing of
   the face showed in any of 240 frames of pulled faces. On 240 frames of a head turning through both profiles, a
   speck at the tip of the chin showed in 6, all near full profile (under 1% of the face's outline); there the
-  lashes of the far eye can stand out past the mask's edge too. It
+  lashes of the far eye can stand out past the mask's edge too. With `smooth` or `dyed` under it nothing showed
+  in any of those frames. It
   does **not** hide the shape of your face, which is the point of it: your profile, your jaw and your proportions
   are all still there, in one colour, and people who know you may recognise them. With `cut out` your real eyes
-  and mouth are in the picture as well. To hide who you are, use a mask that contains the head, or put a cover
-  under this one.
+  and mouth are in the picture as well. `dyed` keeps your hair and beard as they are, only coloured: they can be
+  recognised too. To hide who you are, use a mask that contains the head, or put a cover under this one.
 - **When your face cannot be read** (turned away, too far off, the `rtmw3d` engine, which has no such points) it
   cannot lie on anything: it follows the head like any other mask, and your head is covered in pixels under it.
 - **Head only.** `whole body` is off while it is chosen: the figure's neck would come through a mask this close.

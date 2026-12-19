@@ -4,6 +4,7 @@
 // SCENE=camera|stage|layer the scene (layer: the character alone on a flat colour), SCREEN=green|blue|pink its colour.
 // As a layer two files are saved: the layer at <output file>, the real video next to it with "-underneath" in its
 // name. UNDER=off saves the layer alone.
+// HAIR=paint|hood|dye and TENTACLES=on: the Second Skin's hair and beard, and its tentacle beard.
 // Needs "npm run build" and "npm run preview" (port 5421).
 import { createRequire } from 'node:module';
 import { writeFile } from 'node:fs/promises';
@@ -20,6 +21,8 @@ await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__mask.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
 await page.evaluate((id) => window.__mask.selectMask(id), mask);
 if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
+if (process.env.HAIR) await page.evaluate((v) => window.__mask.setSkinHair(v), process.env.HAIR);
+if (process.env.TENTACLES === 'on') await page.evaluate(() => window.__mask.setSkinTentacles(true));
 if (process.env.COLOR) await page.evaluate((c) => window.__mask.setMaskColor(c), process.env.COLOR);
 if (process.env.SCENE) await page.evaluate((v) => window.__mask.setScene(v), process.env.SCENE);
 if (process.env.SCREEN) await page.evaluate((v) => window.__mask.setKeyColour(v), process.env.SCREEN);

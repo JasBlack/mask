@@ -61,7 +61,8 @@ src/body/puppet.js            the whole-body figure made in code, strung between
 src/body/rig.js               drives any humanoid skeleton in a .glb from the tracked body (rest pose measured)
 src/render/stage.js           frame copy -> cover -> 3D -> finished picture; on a stage, the simulated place instead;
                               as a layer, the character alone on a flat colour
-src/render/cover.js           what hides the real person: segment labels + solid head in 3D + face and limbs
+src/render/cover.js           what hides the real person: segment labels + solid head in 3D + face and limbs;
+                              `skin()`: the rest of the head (hair, beard, scalp, ears) in the Second Skin's colour
 src/render/hands.js           hands in front: where the real picture is drawn again over the mask (hand points +
                               the labels of a close-up must agree), and the same as a hole in a layer
 src/render/scenery.js         the stages: sky, floor, dot grid, shadows, a 360 picture
@@ -73,7 +74,8 @@ src/masks/tentacles.js        living tentacles for any mask: 12-point physics pe
 src/masks/lips.js             thin lips rebuilt every frame from the mouth expressions (the shape of the words)
 src/masks/scribble.js         the Scribble: a flat mask, the face scribbled out in marker strokes, any colour; the
                               wearer's eyes and mouth found in the picture (`faceFeatures`), cut out or drawn
-src/masks/skin.js             the Second Skin: the GNM head in the wearer's own shape, laid on the face every frame
+src/masks/skin.js             the Second Skin: the GNM head in the wearer's own shape, laid on the face every frame;
+                              its beard of tentacles, hung on the jaw's own vertices
 src/masks/skinFit.js          what lays it there: pose correction, face shape and expression by least squares on
                               the frame's face points (no three.js; runs in Node too)
 src/masks/gnmHead.js          reads gnm-head.bin; which tracker score drives which of the head's 68 expressions
@@ -152,7 +154,8 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
   As a layer it saves two files, the second next to the first with `-underneath` in its name; `UNDER=off` saves
   the layer alone.
 - For the Second Skin (mask id `skin`): `FACE=cut|drawn` sets its eyes and mouth too, and `COVER=off` before
-  `leak.mjs` is how it is meant to be judged (it has no cover under it by default).
+  `leak.mjs` is how it is meant to be judged (it has no cover under it by default). `HAIR=paint|hood|dye` and
+  `TENTACLES=on` before `leak.mjs` or `export.mjs` set its `hair and beard` keys and its tentacle beard.
 - `leak.mjs` marks what it found: the saved picture of a frame that showed real face has the shown pixels in green
   and the judge's face outline in white. Run it over the whole clip, not the first seconds (its last argument
   caps the frames): the Scribble's bare cheek in profile was only in the later turns.
@@ -241,6 +244,32 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   - In the page at desktop and phone width: its tile, ready 0.4 s after it is chosen (local), the colour row,
     `cut out` and `drawn` only, its hints, fit by points and `whole body` off, all remembered after a reload. On a
     stage and with `hands in front`: no errors.
+- Hair and beard under the Second Skin, and its tentacle beard (0.9.0; the owner, from their own camera: "its not
+  good cover for a beard... can you make some variations that would cover fully the beard and face?", "do a
+  version with some wiggling tentacles too"). Keys `hair and beard`: `bare` | `flat` | `smooth` | `dyed`, and
+  `tentacle beard`; both off by default. Checked on the owner's one picture (a screenshot with the 0.8.0 mask in
+  it, played as a still clip: face-locked in 48 of 48 frames) and on GNM's two demo clips:
+  - Seen: on the owner's picture `flat`, `smooth` and `dyed` cover the whole long beard, the bald scalp and the ear,
+    no hole; on the demo clips the whole head through both profiles (hair, a bun, a ponytail, ears), also mirrored
+    and in other colours. The tentacle beard hangs from the jaw, follows the chin as the mouth opens, and moves
+    from frame to frame on a still picture.
+  - Leak test, `COVER=off FACE=drawn`, 240 frames each: the turning clip with `smooth` and the tentacle beard, and
+    with `dyed`: nothing of the face shown in any frame (the only two flagged, 127 and 129, are the judge's ghost
+    in the background, see above); the pulled faces with `flat`: 0 of 240 (worst 0.02%). Every third
+    frame of the turning clip with `flat` and the hide key on: none of 80 (the ghost in 129 only; bare it was 5).
+  - `bare`, with the ears out of the mesh: pulled faces 0 of 240 (worst 0.05%), turning 6 of 240 at the chin's
+    tip (worst 0.76%), the same as 0.8.0.
+  - Export frames in = frames out: the owner's picture with `smooth` and the beard (48 of 48), pulled faces with
+    `dyed` and the beard (240), turning with `smooth` (240); as a layer with `smooth`, the beard and `cut out` both
+    files 240, and keyed over its underneath file with ffmpeg the head is covered with the real eyes and teeth in
+    the holes.
+  - The painted head costs 8 to 9 ms a frame on the processor at 1280 x 720 (`dyed` 23), 22 at 1380 x 1524. With
+    the tentacle beard a frame took about 120 ms longer in software rendering (the beard and its glow pass).
+  - The rtmw3d engine, 12 frames with `smooth` and the beard: head painted, loose mask and beard on it, nothing of
+    the face shown. A few pixel blocks of the forced cover stand out past the paint at the top of the hair.
+  - In the page at desktop and phone width: the keys only for the Second Skin, the hint for each look, the
+    segmenter on only while a look is chosen, a paused video repainted when one is, off limits on a stage, on as a
+    layer, remembered after a reload; no errors.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -260,9 +289,17 @@ Known limits:
   and the far eye's lashes stand out past its edge. Without face points (turned further than the face tracker
   reads, followed from the body, a hold, the rtmw3d engine) it is an ordinary loose head mask over a forced pixel
   cover. The tracker has no signal for a tongue or puffed cheeks, so `drawn` shows neither. Ears, neck and hair are
-  not part of it. From close up the fill under it (`Stage._rim`) is seen as a flat, slightly darker band round the
+  not part of it (the `hair and beard` keys paint them, see below). From close up the fill under it (`Stage._rim`) is seen as a flat, slightly darker band round the
   jaw. Head only: no whole-body figure; on a stage it is a face floating at head height. As a layer its edge is cut
   hard and comes out a little wavy at the forehead and the jaw.
+- The Second Skin's `hair and beard` looks are flat shapes in the picture, cut by the segmenter's labels: the edge
+  is soft and rounded, strands outside it stay, and `smooth` is shaded like a cushion, not like a head (no depth:
+  a hand, a hat or headphones are not in front of it or behind it, they are painted over if labelled hair or
+  skin, left if not). They take in the neck under a beard and the top of the neck under the chin. `dyed` keeps
+  the real hair and beard, only coloured: recognisable. The mask's own edge can be seen against the paint as a
+  line round the face (more as a layer, where it is cut hard). The tentacle beard hangs in front of a real beard
+  and does not hide all of it by itself; it is drawn over the body and never goes behind a shoulder (it only
+  knows the head). On a stage the looks are off (nothing real to paint there); the beard is on.
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
@@ -282,7 +319,14 @@ Unverified:
 - The Second Skin on anybody but the two people of GNM's demo clips: a beard, glasses, a child, strong make-up,
   two people at once. On a real camera, a graphics card or a phone, and at full frame rate (whether the fit
   trembles at 30 a second has not been seen: every check here stepped frame by frame). Record with it. The rtmw3d
-  engine with it (the loose mask and the forced cover are written for it; not run). The owner has not seen it yet.
+  engine with it beyond 12 frames. The owner has seen it on their own camera (0.8.0: the picture with the beard).
+- The `hair and beard` looks on the owner's real beard without the old mask in the picture: the one picture of it
+  here is a screenshot with the 0.8.0 mask on the face, so the labels are of that picture (with the mask taken
+  out by a hue shift the segmenter called the middle of the beard clothes; whether it does on the real camera is
+  not known). Whether the painted edge flickers at full frame rate (the labels are made new every frame and
+  nothing is kept between frames; every check here stepped frame by frame). Two people, a hat, glasses, a hand at
+  the beard. Their speed and look on a real camera, a graphics card, Safari, a phone. The tentacle beard at full
+  frame rate and with fast head movement (its physics is the Living Satyr's, which has been seen moving).
 - A real camera and a real graphics card (so no real-time frame rate has been measured), Safari, phones. The rtmw3d
   engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. Nor
   has the Living Satyr's glow pass (about 25 ms a frame in software rendering here). The owner's
@@ -505,5 +549,42 @@ Unverified:
   - `tracker.update(frame, w, h, timeMs)`. A script that leaves out the size gets `sizePx` NaN, and the first time
     a cover is forced a canvas 0 wide ("drawImage ... a width or height of 0"). That was a scratch script's bug,
     not the app's.
+
+- Hair and beard under the Second Skin, and its tentacle beard (0.9.0; the owner, with a picture from their own
+  camera, a long beard and a bald scalp bare round the mask: "its not good cover for a beard... can you make some
+  variations that would cover fully the beard and face?", "do a version with some wiggling tentacles too").
+  `settings.skinHair` ('off' | 'paint' | 'hood' | 'dye'; the keys say `bare`, `flat`, `smooth`, `dyed`) and
+  `settings.skinTentacles`; both off by default, shown only for a `tight` mask.
+  - `Cover.skin` works on the segmenter's labels at their own size (384 px wide), in plain arrays: no
+    `ctx.filter` (Safari has none). Hair and face skin, plus body skin touching them, are kept only where they
+    hang together with a tracked face (a flood fill from the face's outline) within `SKIN_REACH` head sizes, so
+    somebody else's hair, or anything else labelled hair further off, is left alone.
+  - Holes in that shape are filled. The segmenter labels patches inside a beard as body skin or clothes; a hole
+    there showed the picture through the paint. (On the owner's picture, which had the old violet mask in it, that
+    hole looked like a fault of the mask itself: a depth prepass, an alpha remap and a cut under the jaw were all
+    written against it in `skin.js` and all thrown away. Look at the labels as a picture first.)
+  - `smooth` (`hood`) is a cushion: the matte blurred three times is the height, its slope the normal, lit from
+    the upper left like the stage's key light. It is a picture trick, not a 3D head, and has no depth.
+  - `dyed` paints skin and only dyes pixels labelled hair (the frame, with the mask's colour laid on in blend mode
+    `color`, lifted with `screen`). Dyeing skin too showed the real scalp and ear in violet: recognisable skin.
+  - While it is drawn `_rim` is not (`Stage._hair` returns true): the painted shape takes in the face's outline,
+    and the rim under it showed as a band round the jaw. Without labels (`tracks.segments` missing) `_hair`
+    returns false and the rim is drawn as before.
+  - `tracker.wantSegments` is on for it in the camera and layer scenes (`syncBody`). A script that sets
+    `stage.settings.skinHair` itself must set that too, or nothing is painted. A paused video is tracked again
+    when a look is chosen (`setSkinHair`), since its tracks had no labels.
+  - The ears are out of the mask's mesh (`make-head.mjs`, version 3; cache key `?v=3`). The skin at each ear's root
+    stays: cutting that ring too left the cheek before the ear bare in profile (14 of 240 frames of the turning
+    clip, up to 1.3% of the face's outline). And `_rim` reaches toward the seen ear with the turn (`RIM_EAR`, away
+    from the nose's tip), like `RIM_CHIN` toward the chin: without it 13 frames, with it the 6 at the chin's tip
+    that 0.8.0 had.
+  - The tentacle beard (`jawRoots`, `beardSpecs`, `grow` in `skin.js`): each tentacle's root is the solid skin
+    vertex nearest a place on a hand-drawn jaw line (`JAW`, three `ROWS`). Picking roots by the surface's normal
+    put them under the lip. Every frame each tentacle's resting shape is moved by its own vertex's displacement
+    (expression and learnt face shape), so the beard rides the chin; it hangs under `mesh`, which carries the pose
+    correction. Its specs are white: the tube material's `color` is the mask's colour, and `tint` rewrites `aGlow`
+    with a lighter one, so a colour change costs no rebuild. It is made the first time the key is on.
+  - With the beard on, the glow pass runs for this mask too (nothing shone on it before): about 120 ms a frame
+    more in software rendering here.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

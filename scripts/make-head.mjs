@@ -17,7 +17,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = 'https://huggingface.co/google/gnm-v4/resolve/main/v4_0/gnm_openxr_head.npz';
 const SHA256 = '92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229';
 const SHAPES = 24; // directions of face shape kept (16 to 60 made no difference to how close the mask sits)
-const VERSION = 2;
+const VERSION = 3;
 // The mask is the face, not the head: the skull is under the wearer's hair, and nothing follows the ears or the neck.
 // It is whole to SOLID cm past the face (along the surface) and thins out to nothing over FADE more.
 const SOLID = 1.2, FADE = 2;
@@ -167,14 +167,20 @@ export async function makeHead({ force = false } = {}) {
   // (64-bit: a sum rounded to 32 bits can come out longer than the sum it is compared with next time round, and the
   // loop below would never settle)
   const far = new Float64Array(V).fill(Infinity);
-  for (const i of table.face) if (part[i] === 0 && !on('ears', i) && headW[i] >= NECK) far[i] = 0;
+  // No ear is any part of the mask. Until version 3 the fade ran on over the front of each ear, and on a real
+  // person (the owner's camera, 0.8.0) that was two see-through fins standing off beside the head: the model's ears
+  // are not where the wearer's are, and nothing follows them.
+  const ear = Uint8Array.from({ length: V }, (_, i) => (on('ears', i) ? 1 : 0));
+  for (const i of table.face) if (part[i] === 0 && !ear[i] && headW[i] >= NECK) far[i] = 0;
   const edges = [], next = Array.from({ length: V }, () => new Set());
   for (let t = 0; t < tri.length; t += 3) {
     const [a, b, d] = [tri[t], tri[t + 1], tri[t + 2]];
     if (part[a] || part[b] || part[d]) continue;
     for (const [u, v] of [[a, b], [b, d], [d, a]]) {
-      edges.push(u, v, Math.hypot(positions[u * 3] - positions[v * 3], positions[u * 3 + 1] - positions[v * 3 + 1], positions[u * 3 + 2] - positions[v * 3 + 2]));
       next[u].add(v); next[v].add(u);
+      // (the distance does not run on over an ear: see below)
+      if (ear[u] || ear[v]) continue;
+      edges.push(u, v, Math.hypot(positions[u * 3] - positions[v * 3], positions[u * 3 + 1] - positions[v * 3 + 1], positions[u * 3 + 2] - positions[v * 3 + 2]));
     }
   }
   for (let changed = true; changed;) {
@@ -185,16 +191,19 @@ export async function makeHead({ force = false } = {}) {
       if (far[v] + l < far[u] && far[v] < SOLID + FADE) { far[u] = far[v] + l; changed = true; }
     }
   }
+  // (the skin right at an ear's root stays: without that ring the cheek before the ear was bare in profile, up to
+  // 1.3% of the face's outline in 14 of 240 frames of the turning clip. All that is seen of an ear is the one
+  // triangle from the ring onto it, thinning out)
   let soft = new Float64Array(V);
   for (let i = 0; i < V; i++) {
     const x = Math.min(1, Math.max(0, (far[i] - SOLID) / FADE));
-    soft[i] = part[i] !== 0 ? 1 : 1 - x * x * (3 - 2 * x);
+    soft[i] = part[i] !== 0 ? 1 : ear[i] ? 0 : 1 - x * x * (3 - 2 * x);
   }
   // the edge of the face as the frames gave it is ragged, vertex by vertex: evened out over each vertex's neighbours
   for (let pass = 0; pass < ROUND; pass++) {
     const to = Float64Array.from(soft);
     for (let i = 0; i < V; i++) {
-      if (part[i] !== 0 || !next[i].size) continue;
+      if (part[i] !== 0 || ear[i] || !next[i].size) continue;
       let sum = 0;
       for (const j of next[i]) sum += soft[j];
       to[i] = (soft[i] + sum / next[i].size) / 2;
@@ -202,7 +211,7 @@ export async function makeHead({ force = false } = {}) {
     soft = to;
   }
   // (evening out must not thin the face itself)
-  const cover = Uint8Array.from(soft, (x, i) => (far[i] <= SOLID / 2 ? 255 : x < 0.02 ? 0 : Math.round(255 * x)));
+  const cover = Uint8Array.from(soft, (x, i) => (ear[i] ? 0 : far[i] <= SOLID / 2 ? 255 : x < 0.02 ? 0 : Math.round(255 * x)));
 
   // the triangles, in the order: skin; what joins the skin to the inside (the pockets behind the eyes, the rim
   // behind the lips); eyes; the clear fronts of the eyes; the mouth. A mask with holes for the wearer's own eyes

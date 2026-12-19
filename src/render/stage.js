@@ -18,8 +18,9 @@ import { Hands } from './hands.js';
 // (the judge of the leak test reads the same outline a few pixels differently); with holes for the eyes and the
 // mouth only a rim of it is, from the outline in to this much of it. Toward the chin (face point 152) it is
 // larger by up to RIM_CHIN more as the head turns from the lens: none while the face looks at it within the first
-// of RIM_TURN (the cosine of the angle between the two), all of it past the second
-const RIM = 1.04, RIM_INNER = 0.8, RIM_CHIN = 0.06, RIM_TURN = [0.9, 0.6], CHIN = 152;
+// of RIM_TURN (the cosine of the angle between the two), all of it past the second. And the same way, by up to
+// RIM_EAR, toward the ear that comes into view (away from the tip of the nose, face point 4)
+const RIM = 1.04, RIM_INNER = 0.8, RIM_CHIN = 0.06, RIM_EAR = 0.06, RIM_TURN = [0.9, 0.6], CHIN = 152, NOSE = 4;
 
 export const LOOKS = {
   none: 'none',
@@ -93,6 +94,10 @@ export class Stage {
       maskColor: '#ff4d6d', // for masks whose colour can be chosen (the Scribble)
       maskFace: 'cut', // the eyes and the mouth of a mask drawn flat: 'cut' (holes, the wearer's own show), 'drawn', 'none'
       handsFront: false, // real hands raised before a mask are drawn in front of it (hands.js): head masks, not on a stage
+      // under a mask that lies on the face (the Second Skin): the wearer's hair, beard, scalp and ears in the mask's
+      // colour. 'off', 'paint' (flat), 'hood' (rounded and lit), 'dye' (skin painted, hair kept and coloured)
+      skinHair: 'off',
+      skinTentacles: false, // a beard of living tentacles on such a mask
     };
     this.fit = { ...IDENTITY_FIT };
     this.maskDef = null;
@@ -274,7 +279,7 @@ export class Stage {
         dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel, glow: settings.glow, color: settings.maskColor,
         // for a mask that lays itself on the face (skin.js): this frame's own points, and how the head is seen.
         // Holes for the wearer's own eyes and mouth only where the real picture is under the mask
-        track: t, face: staged ? 'drawn' : settings.maskFace,
+        track: t, face: staged ? 'drawn' : settings.maskFace, tentacles: settings.skinTentacles,
         view: { w, h, f: h / 2 / Math.tan((FOV_DEG * Math.PI) / 360), root: slot.root.matrix, solid: settings.scene === 'layer' },
       });
 
@@ -347,7 +352,7 @@ export class Stage {
       // and the colour keyed out, it lands on the person. Holes cut in a flat mask stay empty, so the original shows
       octx.fillStyle = settings.keyColor;
       octx.fillRect(0, 0, w, h);
-      this._rim(tracks);
+      if (!this._hair(tracks)) this._rim(tracks);
       octx.drawImage(this.gl, 0, 0, w, h);
       this._shine(camera);
       this._flat(camera, tracks, dt, { open: true });
@@ -377,7 +382,8 @@ export class Stage {
       const loose = this.maskDef?.tight && settings.underlay === 'off' && tracks.some((t) => !t.landmarks);
       this.cover.apply(octx, this.frame, tracks, { mode: loose ? 'pixelate' : settings.underlay, color: settings.underlayColor, margin: settings.margin, body: whole });
     }
-    this._rim(tracks);
+    // (the rest of the head in the mask's colour takes in the outline of the face: nothing more to fill then)
+    if (blind || !this._hair(tracks)) this._rim(tracks);
     octx.drawImage(this.gl, 0, 0, w, h);
     this._shine(camera);
     // (with the whole picture hidden there is nothing to show through a hole)
@@ -404,6 +410,13 @@ export class Stage {
     }
     octx.restore();
     this.report.hidden = blind;
+  }
+
+  /** Under a mask that lies on the face: the rest of the head in the mask's colour, if that is asked for (cover.js). */
+  _hair(tracks) {
+    const def = this.maskDef, { settings } = this;
+    if (!def?.tight || def.ready === false || !settings.showMask || (settings.skinHair ?? 'off') === 'off') return false;
+    return this.cover.skin(this.octx, this.frame, tracks, { look: settings.skinHair, color: settings.maskColor, open: settings.maskFace === 'cut' });
   }
 
   /**
@@ -434,11 +447,18 @@ export class Stage {
       let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
       const ul = Math.hypot(ux, uy) || 1;
       ux /= ul; uy /= ul;
+      // and, turned, toward the ear on the side that is seen (away from the nose): the mask has no ears, and ends a
+      // few pixels before the ear does
+      const ear = RIM_EAR * turned * turned * (3 - 2 * turned);
+      let bx = cx - lm[NOSE].x * w, by = cy - lm[NOSE].y * h;
+      const bl = Math.hypot(bx, by) || 1;
+      bx /= bl; by /= bl;
       for (const inner of ring ? [false, true] : [false]) {
         FACE_OVAL.forEach((i, n) => {
           const dx = lm[i].x * w - cx, dy = lm[i].y * h - cy;
-          const down = Math.max(0, (dx * ux + dy * uy) / (Math.hypot(dx, dy) || 1));
-          const k = inner ? RIM_INNER : RIM + chin * down * down;
+          const dl = Math.hypot(dx, dy) || 1;
+          const down = Math.max(0, (dx * ux + dy * uy) / dl), back = Math.max(0, (dx * bx + dy * by) / dl);
+          const k = inner ? RIM_INNER : RIM + chin * down * down + ear * back * back;
           const x = cx + dx * k, y = cy + dy * k;
           if (n) octx.lineTo(x, y); else octx.moveTo(x, y);
         });
