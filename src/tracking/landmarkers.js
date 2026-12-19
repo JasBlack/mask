@@ -193,17 +193,23 @@ export async function createLabeller(lm) {
   return labeller;
 }
 
-/** Labels that take longer than this to come back (ms, send to answer) are too old to be moved with a head. */
+/** Labels that take longer than this to make (ms, on their own thread) are too old to be moved with a head. */
 const SLOW = 300;
+/** That many slow in a row, or that many pictures in a row with no answer at all, and the thread is given up. */
+const STRIKES = 3;
 
 /** The page's side of labels.worker.js: one picture at a time goes out, its labels come back when they are made. */
 export class Labeller {
   constructor(worker) {
     this.worker = worker;
     this.delegate = '';
-    /** How long an answer takes, evened out (ms), and how many there were. */
+    /** How long an answer takes from send to back, evened out (ms), and how many there were. */
     this.took = 0;
     this.answers = 0;
+    /** Too slow for this computer (see `slow`); how many slow answers and how many lost pictures in a row. */
+    this.gaveUp = false;
+    this._slowRun = 0;
+    this._lostRun = 0;
     /** Never call it slow: for a test that waits for every answer itself. */
     this.patient = false;
     /** A picture is out and its labels are not back yet. */
@@ -240,22 +246,40 @@ export class Labeller {
     this._sent = null;
     if (data.type === 'failed') { console.warn('[mask] labelling thread:', data.message); this.broken = true; return; }
     this.ms = data.ms;
+    this._lostRun = 0;
     const took = performance.now() - sent.at;
     this.took = this.answers++ ? this.took + (took - this.took) * 0.3 : took;
-    if (this.slow) this.worker.terminate(); // (it will not be asked again: free what it holds)
+    // slow is judged by the time on the thread itself, and by several answers in a row: an answer that waited
+    // while the page was busy (a model being loaded, the computer asleep) says nothing about the thread
+    this._slowRun = data.ms > SLOW ? this._slowRun + 1 : 0;
+    if (!this.patient && this._slowRun >= STRIKES) {
+      this.gaveUp = true;
+      this.worker.terminate(); // (it will not be asked again: free what it holds)
+    }
     // (labels of a picture from before a jump in time are of no use)
     if (sent.epoch === this._epoch) this.latest = { classes: data.classes, w: data.w, h: data.h, ...sent.along };
   }
 
   /**
-   * On a computer where an answer takes this long (no graphics card: 400 ms and more) the labels would be of a head
+   * On a computer where labelling takes this long (no graphics card: 400 ms and more) the labels would be of a head
    * that has since turned: painted beside the hair, not on it. There the page labels each frame itself, as it did
    * in 0.9.0: slow, and right. Once slow, it is not tried again.
    */
-  get slow() { return !this.patient && this.answers >= 3 && this.took > SLOW; }
+  get slow() { return this.gaveUp && !this.patient; }
 
   /** How long the picture that is out has been out, ms (0 with none out). */
   get waiting() { return this.busy && this._sent ? performance.now() - this._sent.at : 0; }
+
+  /**
+   * The picture that is out has been out too long: it is given up (an answer to it that still comes is not used),
+   * so the next frame can go out. That happens once after the page itself stood still for seconds. Several in a
+   * row with no answer between them: the thread has stopped, and is not asked again.
+   */
+  lost() {
+    this.busy = false;
+    this._sent = null;
+    if (++this._lostRun >= STRIKES) { this.broken = true; this.worker.terminate(); }
+  }
 
   /** A new source or a jump in time: what is known, and what is on its way, is of another moment. */
   forget() {

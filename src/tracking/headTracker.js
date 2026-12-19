@@ -203,9 +203,12 @@ export class HeadTracker {
       this.segCtx.drawImage(image, 0, 0, sw, sh);
       lab.send(c, { at: tMs, heads: this.tracks.map((t) => ({ id: t.id, cx: t.cx / w, cy: t.cy / h, size: t.sizePx / w })) });
     }
-    // (a computer too slow for this is found out by how long an answer takes: Labeller.slow. Here only a thread
-    // that has stopped answering altogether)
-    if (lab.waiting > STUCK) { lab.broken = true; console.warn('[mask] the labelling thread stopped answering'); return false; }
+    // (a computer too slow for this is found out by how long a labelling takes: Labeller.slow. Here only a picture
+    // that never came back: given up, and after a few of those the thread is)
+    if (lab.waiting > STUCK) {
+      lab.lost();
+      if (lab.broken) console.warn('[mask] the labelling thread stopped answering');
+    }
     const got = lab.latest;
     if (!got || got.w * sh !== got.h * sw || tMs - got.at > STALE) return false;
     this.stats.labelAge = tMs - got.at;

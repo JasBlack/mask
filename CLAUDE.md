@@ -273,12 +273,44 @@ Works (checked in headless Chromium, software rendering, on public sample footag
     files 240, and keyed over its underneath file with ffmpeg the head is covered with the real eyes and teeth in
     the holes.
   - The painted head costs 8 to 9 ms a frame on the processor at 1280 x 720 (`dyed` 23), 22 at 1380 x 1524. With
-    the tentacle beard a frame took about 120 ms longer in software rendering (the beard and its glow pass).
+    the tentacle beard a frame took about 120 ms longer in software rendering (the beard and its glow pass; the
+    pass is not run for this mask since 0.9.1).
   - The rtmw3d engine, 12 frames with `smooth` and the beard: head painted, loose mask and beard on it, nothing of
     the face shown. A few pixel blocks of the forced cover stand out past the paint at the top of the hair.
   - In the page at desktop and phone width: the keys only for the Second Skin, the hint for each look, the
     segmenter on only while a look is chosen, a paused video repainted when one is, off limits on a stage, on as a
     layer, remembered after a reload; no errors.
+- Open eyes, and the hair labels off the page's thread (0.9.1; the owner, with a screen recording of 0.9.0 on their
+  own camera: "its janky as hell and gives me squinty eyes"). Checked on GNM's two demo clips. Nothing here has a
+  graphics card, so the frame rate, which is what was asked for, is not among what was checked (see Unverified):
+  - The eyes. How far open the mask's eye is drawn against the wearer's own, median of 240 frames: turning clip
+    0.96 (0.9.0: 0.66), pulled faces 1.02 (0.76). The pupil against the tracker's iris point: 0.7 and 0.8 px off
+    (0.9.0: 4.2 and 5.3, in eyes 34 and 56 px wide). Seen side by side with 0.9.0: irises whole and in place, the
+    lips no longer pressed together; with `cut out` the real eyes whole in the holes.
+  - Leak test, `COVER=off FACE=drawn`, the same as 0.9.0: `bare` pulled faces 0 of 240 (worst 0.05%), turning 6 of
+    240 at the chin's tip (worst 0.76%); turning with `smooth` and the beard none of 240; every third frame with
+    `flat` and the hide key on none of 80 (in each only the judge's ghost, 127 and 129).
+  - With the labels from the thread, one frame old (`LIVE=on`): turning with `smooth` and the beard (240 frames,
+    and 120 on the last build), pulled faces with `dyed` (240), every third frame of the turning clip with `flat`
+    (80): nothing of the face shown, the head painted in every frame looked at.
+  - Export frames in = frames out, 240 of 240: turning with `smooth` and the beard, pulled faces with `cut out`,
+    as a layer with `smooth`, the beard and `cut out` both files.
+  - What a frame of 0.9.0 cost here, on the processor, `smooth` and the beard on: the labels 405 ms (the face
+    tracker 35), the mask 7, the paint 8, the glow pass 73 and its copy of the canvas into the picture 77.
+  - The thread starts on the processor and on the graphics delegate (software GL; labels came back). Here a
+    labelling takes 400 ms, so the page gives it up after three and labels for itself: a playing video and
+    Chromium's fake camera, every frame painted (43 of 43; 72 of 72 with `hands in front` on), no errors, the
+    line under Tracking cleared when the camera stops. Its rules, with made-up answers (14 checks): an answer
+    that waited on a busy page does not end it, three slow labellings in a row do, a picture that never came back
+    is given up alone and three in a row end it, labels over a second old are not used.
+  - Labels moved with the head, with made-up labels: shifted and grown 1.2 times they land where and as large as
+    expected, two heads each take their own, a still head gets them untouched.
+  - In the page at desktop and phone width: the line under Tracking empty with no source, there while one plays,
+    inside its column; the thread made only when a look is chosen with no cover under it; with a cover chosen the
+    labels are of the frame itself again; no errors.
+  - Nothing else moved: the Living Satyr over 60 frames of the turning clip is the same as 0.9.0 in every frame
+    (its glow too); the rtmw3d engine, 10 frames with `smooth` and the beard: head painted, nothing of the face
+    shown.
 - The rtmw3d engine on wasm (headless, no WebGPU here, about 2 s a frame): profile clip face-locked in 80 of 80
   frames (MediaPipe falls back to the body there), no face pixels shown on the turning clips, one person in all 100
   frames of the close-up (head and whole body), export frames in = frames out (on the corridor clip two faces
@@ -315,6 +347,8 @@ Known limits:
   frame after a jump in time and frames in which the face is not read are labelled on the spot and take as long
   as every frame did in 0.9.0. On a computer where the labels take over 300 ms to come back, every frame does.
   The tentacle beard has no halo.
+- The Living Satyr on GNM's turning clip (first run on it for 0.9.1, 60 frames, every fourth): in one frame near
+  profile a speck of cheek shows, 0.37% of the face's outline, over the test's 0.2%. The same in 0.9.0.
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
@@ -646,8 +680,14 @@ Unverified:
       the nearest head, shifted and scaled by how that head has moved and grown since the labels' frame). The
       outline of the face in `Cover.skin` and the mask are of the frame shown, so a late label never shows a face.
     - No labels yet, or older than `STALE` (the face was not read for a while): that one frame is labelled on the
-      spot. A picture out for longer than `STUCK`: the thread is given up (`broken`).
-    - An answer that takes over 300 ms (`Labeller.slow`, after three): the thread is given up and terminated. Here
+      spot. A picture out for longer than `STUCK` is given up alone (`Labeller.lost`, the next frame goes out);
+      three of those in a row with no answer between them and the thread is (`broken`).
+    - A labelling that takes over 300 ms on its thread, three times in a row (`Labeller.slow`): the thread is given
+      up and terminated. It goes by the time on the thread itself and by answers in a row, not by how long an
+      answer was on its way: an answer waits while the page is busy (the models of `hands in front` being set up,
+      the computer asleep), and that says nothing about the thread. Both rules were first written without that
+      (the round trip evened out, one stuck picture): one stall of the page would have ended the thread for good
+      and brought 0.9.0's speed back with nothing to show for why. Here
       (no graphics card) a labelling takes 400 ms; labels a second or two old were painted beside the hair, and a
       limit that dropped them painted the head in one frame of three. On such a computer it is 0.9.0 again: slow,
       and right. `patient` switches that off for a test that waits for every answer (`LIVE=on`).
