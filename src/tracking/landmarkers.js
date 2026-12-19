@@ -167,3 +167,101 @@ export async function createHandLandmarker(lm, { maxHands = 2, onProgress } = {}
     return build('CPU');
   }
 }
+
+/**
+ * The segmenter once more, on a thread of its own (labels.worker.js): for labels the page does not wait for. Its
+ * model is the one already on the device; it runs on the runtime the landmarkers loaded.
+ * @param {{ files: object, delegate: string }} lm what createLandmarkers returned
+ * @returns {Promise<Labeller>}
+ */
+export async function createLabeller(lm) {
+  const get = ([local, remote]) => fetchCached([local]).catch(() => fetchCached([remote]));
+  const model = await get(MODELS.segments);
+  const worker = new Worker(new URL('./labels.worker.js', import.meta.url), { type: 'module' });
+  const labeller = new Labeller(worker);
+  await new Promise((resolve, reject) => {
+    const fail = (e) => { worker.terminate(); reject(new Error(e?.message || 'the labelling thread did not start')); };
+    worker.onerror = fail;
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'ready') { labeller.delegate = data.delegate; resolve(); } else fail(data);
+    };
+    const files = { wasmLoaderPath: String(lm.files.wasmLoaderPath), wasmBinaryPath: String(lm.files.wasmBinaryPath) };
+    worker.postMessage({ type: 'start', files, model, delegate: lm.delegate }, [model.buffer]);
+  });
+  worker.onerror = (e) => { console.warn('[mask] labelling thread:', e?.message); labeller.broken = true; labeller.busy = false; };
+  worker.onmessage = ({ data }) => labeller._got(data);
+  return labeller;
+}
+
+/** Labels that take longer than this to come back (ms, send to answer) are too old to be moved with a head. */
+const SLOW = 300;
+
+/** The page's side of labels.worker.js: one picture at a time goes out, its labels come back when they are made. */
+export class Labeller {
+  constructor(worker) {
+    this.worker = worker;
+    this.delegate = '';
+    /** How long an answer takes, evened out (ms), and how many there were. */
+    this.took = 0;
+    this.answers = 0;
+    /** Never call it slow: for a test that waits for every answer itself. */
+    this.patient = false;
+    /** A picture is out and its labels are not back yet. */
+    this.busy = false;
+    /** It stopped answering: the tracker goes back to labelling on the page's own thread. */
+    this.broken = false;
+    /** The newest labels: { classes, w, h, ...what was sent along with the picture }, or null. */
+    this.latest = null;
+    /** How long the last labelling took on its thread, ms. */
+    this.ms = 0;
+    this._id = 0;
+    this._epoch = 0;
+    this._sent = null;
+  }
+
+  /**
+   * @param {HTMLCanvasElement} canvas the small picture to label (copied here, so it may be drawn on again)
+   * @param {object} along kept with the labels: what the tracker knew about this picture
+   */
+  send(canvas, along) {
+    if (this.busy || this.broken) return;
+    this.busy = true;
+    const id = ++this._id, epoch = this._epoch;
+    this._sent = { id, epoch, along, at: performance.now() };
+    createImageBitmap(canvas).then((picture) => {
+      this.worker.postMessage({ type: 'frame', id, picture }, [picture]);
+    }, () => { this.busy = false; });
+  }
+
+  _got(data) {
+    const sent = this._sent;
+    if (!sent || data.id !== sent.id) return;
+    this.busy = false;
+    this._sent = null;
+    if (data.type === 'failed') { console.warn('[mask] labelling thread:', data.message); this.broken = true; return; }
+    this.ms = data.ms;
+    const took = performance.now() - sent.at;
+    this.took = this.answers++ ? this.took + (took - this.took) * 0.3 : took;
+    if (this.slow) this.worker.terminate(); // (it will not be asked again: free what it holds)
+    // (labels of a picture from before a jump in time are of no use)
+    if (sent.epoch === this._epoch) this.latest = { classes: data.classes, w: data.w, h: data.h, ...sent.along };
+  }
+
+  /**
+   * On a computer where an answer takes this long (no graphics card: 400 ms and more) the labels would be of a head
+   * that has since turned: painted beside the hair, not on it. There the page labels each frame itself, as it did
+   * in 0.9.0: slow, and right. Once slow, it is not tried again.
+   */
+  get slow() { return !this.patient && this.answers >= 3 && this.took > SLOW; }
+
+  /** How long the picture that is out has been out, ms (0 with none out). */
+  get waiting() { return this.busy && this._sent ? performance.now() - this._sent.at : 0; }
+
+  /** A new source or a jump in time: what is known, and what is on its way, is of another moment. */
+  forget() {
+    this._epoch++;
+    this.latest = null;
+  }
+
+  dispose() { this.worker.terminate(); }
+}

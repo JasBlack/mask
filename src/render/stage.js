@@ -107,7 +107,7 @@ export class Stage {
     this.time = 0;
     this._learnTick = 0;
     /** What the last frame did, for the status line and for tests. */
-    this.report = { heads: 0, hidden: false, hands: 0 };
+    this.report = { heads: 0, hidden: false, hands: 0, ms: { mask: 0, paint: 0 } };
   }
 
   /** @param {{ accent: string, accent2: string, stage: string }} palette green, violet and the stage colour */
@@ -258,6 +258,9 @@ export class Stage {
     const whole = rig || (settings.character === 'body' && !this.maskDef?.tight);
     const staged = settings.scene === 'stage';
 
+    // (how long the masks' own work and the painted head take: main.js says it under Tracking)
+    const ms = this.report.ms;
+    ms.mask = ms.paint = 0;
     // ---- 3D: a mask on each head, and under it a body where one is wanted and tracked
     const live = new Set();
     for (const t of tracks) {
@@ -275,6 +278,7 @@ export class Stage {
         slot.angVel.lerp(_v, 0.35);
       }
       (slot.lastQuat ??= new THREE.Quaternion()).copy(t.quat);
+      const began = performance.now();
       slot.mask?.update?.({
         dt, time: this.time, blend: t.blend, state: t.state, angVel: slot.angVel, glow: settings.glow, color: settings.maskColor,
         // for a mask that lays itself on the face (skin.js): this frame's own points, and how the head is seen.
@@ -282,6 +286,7 @@ export class Stage {
         track: t, face: staged ? 'drawn' : settings.maskFace, tentacles: settings.skinTentacles,
         view: { w, h, f: h / 2 / Math.tan((FOV_DEG * Math.PI) / 360), root: slot.root.matrix, solid: settings.scene === 'layer' },
       });
+      ms.mask += performance.now() - began;
 
       // the figure is posed in the camera's own space: undo last frame's move onto a stage first, because a rig
       // measures its bones in world space
@@ -416,7 +421,10 @@ export class Stage {
   _hair(tracks) {
     const def = this.maskDef, { settings } = this;
     if (!def?.tight || def.ready === false || !settings.showMask || (settings.skinHair ?? 'off') === 'off') return false;
-    return this.cover.skin(this.octx, this.frame, tracks, { look: settings.skinHair, color: settings.maskColor, open: settings.maskFace === 'cut' });
+    const began = performance.now();
+    const painted = this.cover.skin(this.octx, this.frame, tracks, { look: settings.skinHair, color: settings.maskColor, open: settings.maskFace === 'cut' });
+    this.report.ms.paint = performance.now() - began;
+    return painted;
   }
 
   /**

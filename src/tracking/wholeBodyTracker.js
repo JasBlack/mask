@@ -59,6 +59,7 @@ export class WholeBodyTracker extends HeadTracker {
    * null for a frame that was in the tracker when it was reset: there is nothing to show it with.
    */
   update(image, w, h, tMs) {
+    this._live = false; // (this engine gives no face points: its labels are always of the frame itself)
     const run = this._queue.then(() => this._update(image, w, h, tMs));
     this._queue = run.catch(() => {});
     return run;

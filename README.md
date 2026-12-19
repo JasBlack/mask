@@ -66,7 +66,9 @@ On the right:
   encloses it. The second skin places itself on your face; the sliders move it away from there.
 - **Body.** How thick the whole-body figure is, or how big a rigged character is.
 - **Tracking.** How far the cover reaches, how many people to cover (four unless you choose), the tracking
-  engine (see below), and the tracking points.
+  engine (see below), and the tracking points. Under them, while a source runs, a line says how long a frame takes
+  on your computer and where the time goes (finding the face, hair labels, hands, the mask, the hair paint, the
+  picture): above about 33 ms a frame a camera's 30 pictures a second are not all shown.
 - **Picture.** A look for the whole picture, and `glow`: how brightly the character shines and how far its light
   spills (0 turns it off).
 
@@ -267,6 +269,11 @@ close a mask can sit, and the base closer masks can be made on.
 - **The mask is the face, not the head.** It is whole over the face and thins out to nothing round it: the skull
   would sit inside your hair, and nothing follows ears or a neck. The model's ears are no part of it (in 0.8.0 their
   fronts were, and on a real camera they stood off beside the head as two see-through fins).
+- **Its eyes are as open as yours.** The skin lies 2 mm off the fitted face, as a real mask would, but not at the
+  lids and the lips: their edges are the openings, and a thick edge closes them. (Until 0.9.1 it was thick
+  everywhere, and the eyes were drawn a quarter to a third less open than the wearer's: squinting, on everybody.)
+  Each eyeball is turned until its pupil lies on your own, by the tracker's iris points: looking down at a screen
+  from above the camera, the lids come down and the eye has to follow them all the way.
 - **Hair and beard** (`Cover.skin` in `src/render/cover.js`). A long beard, a bald scalp and ears are not face, so
   the bare mask leaves them in the picture. The picture's own labels (hair, face skin, body skin, from the
   segmenter that also serves the covers) say where the rest of your head is: whatever hangs together with your
@@ -276,10 +283,17 @@ close a mask can sit, and the base closer masks can be made on.
   mask's colour, strands and all. The fill is a flat shape in the picture, not a 3D head: it has no depth, and its
   edge is the segmenter's, soft and a little rounded. It costs about 8 ms a frame on a processor (20 for `dyed`).
   As a layer it is part of the layer. On a stage there is nothing real to paint, so the keys are off.
+  While a camera or a video plays, the labels for it are made on a thread of their own and the picture does not
+  wait for them: a frame is painted with the newest labels there are, a frame or two old, moved to where your head
+  is now. (Labelling is the slowest thing the tracker does; waiting for it on every frame halved the frame rate.)
+  The mask itself and the outline of your face are always of the frame shown. A frame you step to, and every frame
+  of an export, is labelled for itself. On a computer where the labels take longer than a third of a second to
+  come back, they are made the old way.
 - **Tentacle beard.** Thirty tentacles in three rows along the mask's own jaw line, in the mask's colour, each
   riding on its own point of the jaw: they follow the chin as your mouth opens, swing and lag as the head moves,
   and writhe more while you talk (`src/masks/tentacles.js`, the same as the Living Satyr's). They hang in front
-  of a real beard but do not hide all of it by themselves: use them with `flat`, `smooth` or `dyed`.
+  of a real beard but do not hide all of it by themselves: use them with `flat`, `smooth` or `dyed`. Their light
+  travels down them in the picture; they have no halo (the `glow` slider's second render is not run for them).
 - **Eyes and mouth.** `drawn`: the head's own eyes (they look where yours look), teeth and tongue. `cut out`:
   holes, and your own eyes and mouth show through them. The holes are the model's own lids and lips, which lie on
   yours. They close whenever your face cannot be read.

@@ -24,6 +24,9 @@ it never shared anything with the game.
   by `scripts/make-head.mjs` from Google's GNM head model (Apache 2.0; `gnm_openxr_head.npz`, 34 MB, downloaded
   into `node_modules/.cache/mask/` and checked by its sha256). No model runs for it: it is fitted to MediaPipe's
   face points by least squares.
+- For the Second Skin's `hair and beard` looks while a picture plays (0.9.1): the same segmenter once more in a
+  Web Worker (`src/tracking/labels.worker.js`, a second copy of the runtime and of the 16 MB model in memory), made
+  the first time a look is chosen with no cover under it. Vite bundles the worker into `dist/assets/`.
 - Mediabunny for reading and writing video through WebCodecs (export and record). Not MediaRecorder.
 - Nothing loads from another host at run time. The MediaPipe wasm runtime and the models are copied or
   downloaded into `public/` by `scripts/fetch-assets.mjs` on `npm install`; fonts are in `src/fonts/`. ONNX
@@ -47,7 +50,9 @@ src/main.js                   wiring: sources, controls, status line and lights,
 src/family.css                kit/family.css from the JAS.BLACK blueprint, unchanged. Tokens and shared components
 src/family.js                 kit/family.js as a module (one difference, noted at the top of the file)
 src/mask.css                  what this tool adds: fonts, mask tiles, toggle keys, pins, panels on the stage
-src/tracking/landmarkers.js   loads the MediaPipe landmarkers and the segmenter from this app's own files
+src/tracking/landmarkers.js   loads the MediaPipe landmarkers and the segmenter from this app's own files; the
+                              hand tracker and the labelling thread (`createLabeller`, `Labeller`) on demand
+src/tracking/labels.worker.js the segmenter on a thread of its own: labels the page does not wait for
 src/tracking/headTracker.js   heads in three states (face / body / hold), the zoom pass, smoothing, when to let go;
                               the whole body under each head (33 joints, camera space, cm); the segment labels;
                               the hands (`_hands`) and the close-up labelled round each (`_closeUp`)
@@ -156,6 +161,10 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
 - For the Second Skin (mask id `skin`): `FACE=cut|drawn` sets its eyes and mouth too, and `COVER=off` before
   `leak.mjs` is how it is meant to be judged (it has no cover under it by default). `HAIR=paint|hood|dye` and
   `TENTACLES=on` before `leak.mjs` or `export.mjs` set its `hair and beard` keys and its tentacle beard.
+- `LIVE=on` before `leak.mjs`, with `HAIR=...` and `COVER=off`: the labels as a playing picture gets them (made on
+  the labelling thread, one frame old, moved with the head). The test waits for every answer and sets the
+  labeller `patient`, so it is the case of a quick computer; here a labelling takes 400 ms and the page would
+  call the thread slow and label for itself. Without `LIVE` every frame is labelled for itself, as in an export.
 - `leak.mjs` marks what it found: the saved picture of a frame that showed real face has the shown pixels in green
   and the judge's face outline in white. Run it over the whole clip, not the first seconds (its last argument
   caps the frames): the Scribble's bare cheek in profile was only in the later turns.
@@ -300,6 +309,12 @@ Known limits:
   line round the face (more as a layer, where it is cut hard). The tentacle beard hangs in front of a real beard
   and does not hide all of it by itself; it is drawn over the body and never goes behind a shoulder (it only
   knows the head). On a stage the looks are off (nothing real to paint there); the beard is on.
+- While a picture plays, the paint of the `hair and beard` looks is made from labels a frame or two old, moved with
+  the head (0.9.1): it is in the right place, but its outline is the one of a moment ago. With a head turning
+  quickly a strand or the edge of an ear can stand out of the paint for a frame. The first frame of a source, the
+  frame after a jump in time and frames in which the face is not read are labelled on the spot and take as long
+  as every frame did in 0.9.0. On a computer where the labels take over 300 ms to come back, every frame does.
+  The tentacle beard has no halo.
 - A rigged character's fingers are not driven (MediaPipe's pose model has no finger joints): hands stay in their
   rest pose. The rtmw3d engine reads 21 points per hand; they are not used for fingers yet.
 - Several people: the body tracker follows one body at a time; two people turned away at once trip the hide.
@@ -327,6 +342,15 @@ Unverified:
   nothing is kept between frames; every check here stepped frame by frame). Two people, a hat, glasses, a hand at
   the beard. Their speed and look on a real camera, a graphics card, Safari, a phone. The tentacle beard at full
   frame rate and with fast head movement (its physics is the Living Satyr's, which has been seen moving).
+- 0.9.1 on the owner's computer, which is what it was made for. The frame rate: nothing here has a graphics card,
+  so what the labelling thread and the missing glow pass give back on a Mac is not known (the line under Tracking
+  says it there). The labelling thread on a real graphics card: it has started on the graphics delegate only in
+  software GL (5 frames, labels came back). Safari: MediaPipe allows itself an OffscreenCanvas only from Safari 17,
+  so older ones should fail to start the thread and label the old way (not seen). The moved labels at full frame
+  rate on a real camera (here they were one frame behind, stepped). The eyes on the owner's own face and camera
+  angle (from below, looking at the screen): the fix is measured on the two demo faces, and there is no footage of
+  the owner without a mask to measure against. Whether the lips still flutter over a beard (the mouth points on a
+  bearded face; the thick lips are gone, the points are the tracker's).
 - A real camera and a real graphics card (so no real-time frame rate has been measured), Safari, phones. The rtmw3d
   engine on WebGPU has never run here (no adapter headless), so its speed on a real graphics card is unknown. Nor
   has the Living Satyr's glow pass (about 25 ms a frame in software rendering here). The owner's
@@ -584,7 +608,59 @@ Unverified:
     (expression and learnt face shape), so the beard rides the chin; it hangs under `mesh`, which carries the pose
     correction. Its specs are white: the tube material's `color` is the mask's colour, and `tint` rewrites `aGlow`
     with a lighter one, so a colour change costs no rebuild. It is made the first time the key is on.
-  - With the beard on, the glow pass runs for this mask too (nothing shone on it before): about 120 ms a frame
-    more in software rendering here.
+  - The beard has no halo (0.9.1): `grow` turns `glowSelf` off on its meshes, so the glow pass is not run for this
+    mask. Its travelling light is in the first render already (the tentacle shader adds it as emissive). In 0.9.0
+    the pass ran (a second render of the scene, five blurs and a second copy of the canvas into the picture, every
+    frame): about 120 ms a frame in software rendering here, one of the things that made the owner's camera slow.
+
+- Squinting eyes and a slow picture (0.9.1; the owner, with a screen recording of 0.9.0 on their own camera, the
+  `smooth` look and the tentacle beard on: "its janky as hell and gives me squinty eyes"). The recording: about 15
+  new pictures a second, unevenly (50 to 67 ms apart, some 160), 10 to 12 with `hands in front` on; the mask's eyes
+  slits in nearly every frame, half of each iris under the upper lid, the lips pushed together.
+  - The squint was the skin's thickness (`THICK`, 2 mm along the normal, there to hide the face's rim at the jaw).
+    The edge of a lid faces straight down or up, so each lid came 2 mm into the eye: the head at rest went from
+    8.0 mm open to 4.6, and the lips overlapped by a millimetre. Now the thickness is none at the rim of an eye or
+    of the mouth and comes in over `LID_THIN` / `LIP_THIN` cm along the skin (`thickness()` in `skin.js`, made once
+    from the `inner` triangles: skin joined to a socket or to the inside of the mouth is a rim). The fit was never
+    wrong: the eye opening of the fit's own points matched the wearer's (0.96 and 1.02), and the check of 0.8.0
+    measured those points, not the mesh as drawn. Measure the drawn mesh.
+  - The eyeballs went by the tracker's look scores, 20 degrees at most. With the camera below the face and the
+    wearer looking at the screen, the lids (fitted) came down further than the eye (scored) turned. Now each ball
+    is turned until its pupil is on the tracker's iris point of that eye (473 the wearer's left, 468 the right):
+    the line of sight through the point is cut with the ball (`gazes()` gives each ball's radius to the pupil and
+    its resting tilt, 6.7 degrees down). Eased over `EYE_EASE`, limited (`EYE_SIDE`, `EYE_UP`, `EYE_DOWN`), both
+    eyes given the same up and down, and an eye seen from the side falls back to the scores (`facing`). The mesh's
+    matrix is set before the eyes are turned for this (it was set last).
+  - What a frame cost in 0.9.0 with a look on, in the order found: the segmenter on every frame on the page's
+    thread (on a processor 405 ms against 35 for the face tracker; it is by far the slowest model), the glow pass
+    for the beard, the paint itself (8 ms). So:
+  - Labels for the paint are made on a thread of their own (`labels.worker.js`, `Labeller` and `createLabeller` in
+    `landmarkers.js`, `HeadTracker._loose` and `_follow`). The rules, each there for a reason:
+    - Only when the paint is all that reads the labels (`tracker.looseSegments`, set in `syncBody`: a `tight` mask,
+      a look chosen, no cover under it) and only for a frame that came in `live` (`tick`, while the camera runs or
+      a video plays). A cover hides somebody, an export and a stepped frame must be exact: those are labelled on
+      the page's thread as before, and so is every test that calls `tracker.update` without `{ live: true }`.
+    - Only while every head has face points this frame. Somebody followed from the pose alone is covered by the
+      forced pixel cover, which goes by the labels: those are of the frame itself.
+    - What is handed on are the newest labels, moved to where each head is now (`_follow`: each place goes with
+      the nearest head, shifted and scaled by how that head has moved and grown since the labels' frame). The
+      outline of the face in `Cover.skin` and the mask are of the frame shown, so a late label never shows a face.
+    - No labels yet, or older than `STALE` (the face was not read for a while): that one frame is labelled on the
+      spot. A picture out for longer than `STUCK`: the thread is given up (`broken`).
+    - An answer that takes over 300 ms (`Labeller.slow`, after three): the thread is given up and terminated. Here
+      (no graphics card) a labelling takes 400 ms; labels a second or two old were painted beside the hair, and a
+      limit that dropped them painted the head in one frame of three. On such a computer it is 0.9.0 again: slow,
+      and right. `patient` switches that off for a test that waits for every answer (`LIVE=on`).
+    - Labels made on the page's thread are kept in the tracker's own array (`_own`). They used to be written into
+      whatever `this.segments` held, which would now be the labeller's.
+    - The worker is a module worker (`{ type: 'module' }`, which Vite needs to bundle its import). MediaPipe loads
+      its runtime with `importScripts`, which a module worker has not got, and then asks for `self.import`: the
+      worker defines it (fetch the loader, indirect `eval`). The runtime's blob URL made by the page works in the
+      worker. The model's bytes are read from Cache Storage again and transferred.
+    - It has its own clock (MediaPipe's times must only go up, per task): not the page's `CLOCK`.
+  - The line under Tracking (`timed()` in `main.js`, `#timing`): what a frame takes and where it goes, from
+    `tracker.stats`, `stage.report.ms` and the clock round `stage.render`. It is there because nothing here has a
+    graphics card: the owner's computer is the only place the real numbers exist. With the graphics delegate each
+    part's number is where the page waited for the card, not what the card worked on.
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

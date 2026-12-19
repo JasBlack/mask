@@ -13,6 +13,8 @@
 // FACE=cut|drawn|none sets the Scribble's eyes and mouth (cut shows the wearer's own, so it is expected to fail), and
 // COVER=off runs with no cover under the mask, to check a mask that is meant to hide the face by itself.
 // HAIR=paint|hood|dye sets what the Second Skin does with the wearer's hair and beard, TENTACLES=on its tentacle beard.
+// LIVE=on with HAIR: the labels as a playing picture gets them, made on their own thread and one frame old (the test
+// waits for each answer, so it is the case of a quick computer; without LIVE every frame is labelled for itself).
 // HANDS=on turns `hands in front` on: on a clip with no hand before the face nothing of the face may show for it
 // (a hand that really is before the face is reported, as it is shown).
 // Needs "npm run build" and "npm run preview" (port 5421).
@@ -35,12 +37,16 @@ if (process.env.HAIR) await page.evaluate((v) => window.__mask.setSkinHair(v), p
 if (process.env.TENTACLES === 'on') await page.evaluate(() => window.__mask.setSkinTentacles(true));
 await page.setInputFiles('#file-input', video);
 await page.waitForFunction(() => window.__mask.state.kind === 'file', null, { timeout: 30000 });
+if (process.env.LIVE === 'on') {
+  await page.waitForFunction(() => window.__mask.engines.labeller, null, { timeout: 120000 });
+  await page.evaluate(() => { window.__mask.engines.labeller.patient = true; });
+}
 if (process.env.HANDS === 'on') {
   await page.click('#hands-front');
   await page.waitForFunction(() => window.__mask.engines.hands && window.__mask.tracker.wantHands, null, { timeout: 120000 });
 }
 
-const result = await page.evaluate(async ({ fps, stride, pose, people, strict, maxFrames, every, cover }) => {
+const result = await page.evaluate(async ({ fps, stride, pose, people, strict, maxFrames, every, cover, live }) => {
   const { stage, tracker, state, createLandmarkers, FACE_OVAL } = window.__mask;
   const v = document.getElementById('video');
   v.pause();
@@ -52,6 +58,8 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
   // strict off measures the masks and patches on their own; strict on is the app as it ships
   Object.assign(stage.settings, { underlay: cover, underlayColor: '#ff00ff', strict, mirror: false, look: 'none' });
   tracker.failClosed = strict;
+  // (labels that may be a frame old are only for the paint under the Second Skin, never for a cover)
+  if (live) tracker.looseSegments = cover === 'off';
   const truth = await createLandmarkers({ maxPeople: 4, delegate: 'CPU', runningMode: 'IMAGE' });
   const seek = (t) => new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
   const w = v.videoWidth, h = v.videoHeight;
@@ -62,8 +70,10 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
   for (let i = 0, n = 0; i < total; i += stride, n++) {
     await seek((i + 0.5) / fps);
     stage.captureFrame(v, w, h);
-    const tracks = await tracker.update(stage.frame, w, h, t0 + (i * 1000) / fps);
+    const tracks = await tracker.update(stage.frame, w, h, t0 + (i * 1000) / fps, { live });
     stage.render(tracks, stride / fps);
+    // (the labels of this frame are back before the next one: it gets them one frame old)
+    while (live && tracker.labeller?.busy) await new Promise((r) => setTimeout(r, 10));
     const real = truth.face.detect(stage.frame).faceLandmarks;
     let worst = 0;
     const marks = []; // where real face was shown, for the saved picture
@@ -111,7 +121,7 @@ const result = await page.evaluate(async ({ fps, stride, pose, people, strict, m
     }
   }
   return { frames, shots, w, h, total };
-}, { fps: Number(fps), stride: Number(stride), pose, people: Number(people), strict: strict === 'on', maxFrames: Number(maxFrames), every: Number(process.env.EVERY || 0), cover: process.env.COVER === 'off' ? 'off' : 'solid' });
+}, { fps: Number(fps), stride: Number(stride), pose, people: Number(people), strict: strict === 'on', maxFrames: Number(maxFrames), every: Number(process.env.EVERY || 0), cover: process.env.COVER === 'off' ? 'off' : 'solid', live: process.env.LIVE === 'on' });
 
 for (const s of result.shots) {
   await writeFile(`${outDir}/f${String(s.i).padStart(4, '0')}-${s.states}${s.shown > 0.002 ? '-SHOWN' : ''}.jpg`, Buffer.from(s.url.split(',')[1], 'base64'));

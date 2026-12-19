@@ -4,7 +4,7 @@ import './family.css';
 import './mask.css';
 import { toast, paintRange } from './family.js';
 import * as THREE from 'three';
-import { createLandmarkers, createHandLandmarker } from './tracking/landmarkers.js';
+import { createLandmarkers, createHandLandmarker, createLabeller } from './tracking/landmarkers.js';
 import { HeadTracker, FACE, BODY, HOLD } from './tracking/headTracker.js';
 import { WholeBodyTracker } from './tracking/wholeBodyTracker.js';
 import { createWholeBody } from './tracking/wholeBody.js';
@@ -33,7 +33,7 @@ const els = {
   exportBusy: $('export-busy'), exportCancel: $('export-cancel'), meter: $('meter'), meterFill: $('meter-fill'), saveNote: $('save-note'),
   layerRow: $('layer-row'), withVideo: $('with-video'), saveAgain: $('save-again'),
   fitReset: $('fit-reset'), fitPoints: $('fit-points'), guideHead: $('guide-head'), coverage: $('coverage'),
-  margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), enginePick: $('engine-pick'), look: $('look'), glow: $('glow'), glowVal: $('glow-val'),
+  margin: $('margin'), marginVal: $('margin-val'), people: $('people'), landmarks: $('landmarks'), engine: $('engine'), timing: $('timing'), enginePick: $('engine-pick'), look: $('look'), glow: $('glow'), glowVal: $('glow-val'),
   scrubrow: $('scrubrow'), scrub: $('scrub'), time: $('time'), duration: $('duration'), sound: $('sound'),
   pins: $('pins'), fitbar: $('fitbar'), fitApply: $('fit-apply'), fitCancel: $('fit-cancel'),
   character: $('character'), scene: $('scene'), stageLook: $('stage-look'), keyColour: $('key-colour'), sceneHint: $('scene-hint'), coverHint: $('cover-hint'),
@@ -50,7 +50,7 @@ const fitSliders = all('input[data-fit]');
 const stage = new Stage(els.out);
 let tracker = null;
 /** Both engines, once loaded: MediaPipe's landmarkers and the whole-body models. */
-const engines = { lm: null, mediapipe: null, rtmw3d: null, loading: null, hands: null, handsLoading: null };
+const engines = { lm: null, mediapipe: null, rtmw3d: null, loading: null, hands: null, handsLoading: null, labeller: null, labellerLoading: null };
 
 // the picture uses the family's own colours: read them from the tokens rather than repeat them
 const token = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
@@ -272,7 +272,23 @@ function syncBody() {
     // the segmenter only matters while something real is being covered (hands get close-ups of their own)
     // (and while the rest of the head is painted under a mask that lies on the face: also for a layer)
     const painted = tight && stage.settings.skinHair !== 'off' && stage.settings.scene !== 'stage';
-    tracker.wantSegments = (stage.settings.scene === 'camera' && stage.settings.underlay !== 'off') || painted;
+    const covered = stage.settings.scene === 'camera' && stage.settings.underlay !== 'off';
+    tracker.wantSegments = covered || painted;
+    // Labels that only say where the hair is to be painted need not be of the very frame: they are made on a
+    // thread of their own and the picture does not wait for them (a cover does: it is what hides somebody)
+    tracker.looseSegments = painted && !covered;
+    tracker.labeller = engines.labeller;
+    // (made the first time it is of use: the other engine gives no face points, so its labels are never loose)
+    if (tracker.looseSegments && tracker.kind !== 'rtmw3d' && !engines.labeller && engines.labellerLoading === null && engines.lm) {
+      engines.labellerLoading = createLabeller(engines.lm).then((made) => {
+        engines.labeller = made;
+        for (const t of [engines.mediapipe, engines.rtmw3d]) if (t) t.labeller = made;
+      }, (err) => {
+        // (it stays as it was in 0.9.0: labelled on the page's own thread, every frame)
+        console.warn('[mask] no labelling thread:', err);
+        engines.labellerLoading = false;
+      });
+    }
   }
   els.handsFront.disabled = whole || stage.settings.scene === 'stage';
   els.handsHint.hidden = !stage.settings.handsFront || els.handsFront.disabled;
@@ -423,6 +439,28 @@ function describe() {
   }
 }
 
+/**
+ * Where a frame's time goes, under Tracking: each part evened out over a second or so, said twice a second. It is
+ * what tells a slow tracker from a slow picture on a computer nobody else can measure.
+ */
+function timed(began, tracked, drawn) {
+  const s = tracker.stats, r = stage.report.ms, ms = (state.ms ??= {});
+  const parts = {
+    all: drawn - began, face: s.faceMs + (s.ranPose ? s.poseMs : 0) + (s.detMs ?? 0), labels: tracker.wantSegments ? s.segMs : 0,
+    hands: tracker.wantHands ? s.handMs : 0, mask: r.mask, paint: r.paint, picture: drawn - tracked - r.mask - r.paint,
+  };
+  for (const k in parts) ms[k] = ms[k] == null ? parts[k] : ms[k] + (parts[k] - ms[k]) * 0.08;
+  if (drawn - (state.msShown ?? 0) < 500) return;
+  state.msShown = drawn;
+  const n = (v) => String(Math.round(v));
+  const list = [['finding the face', ms.face], ['hair labels', ms.labels], ['hands', ms.hands], ['mask', ms.mask], ['hair paint', ms.paint], ['picture', ms.picture]]
+    .filter(([, v]) => v >= 0.5).map(([name, v]) => `${name} ${n(v)}`).join(' · ');
+  // (labels made on their own thread cost the picture nothing: how long they take there is said apart)
+  const aside = tracker.looseSegments && tracker.labeller && !tracker.labeller.broken && !tracker.labeller.slow && s.labelMs
+    ? `. hair labels are made beside it, ${n(s.labelMs)} ms each` : '';
+  els.timing.textContent = `a frame takes ${n(ms.all)} ms here: ${list}${aside}`;
+}
+
 const choice = () => els.enginePick.querySelector('[aria-pressed=true]')?.dataset.value;
 
 function describeEngine() {
@@ -501,7 +539,8 @@ function tick() {
   if (state.busy) { state.again = true; return; }
   stage.captureFrame(v, w, h);
   const dt = state.lastFrameAt ? Math.min(0.25, (now - state.lastFrameAt) / 1000) : 0;
-  const r = tracker.update(stage.frame, w, h, now);
+  // (a picture that is playing: see HeadTracker.update. A frame stepped to while paused is tracked for itself)
+  const r = tracker.update(stage.frame, w, h, now, { live: state.kind === 'camera' || !v.paused });
   if (!(r instanceof Promise)) { shown(r, now, dt); return; }
   state.busy = true;
   const loop = state.loop, by = tracker;
@@ -526,7 +565,9 @@ function tick() {
 /** The second half of a frame, once it is tracked: mask it, show it. */
 function shown(tracks, now, dt) {
   state.tracks = tracks;
+  const tracked = performance.now();
   stage.render(state.tracks, dt);
+  timed(now, tracked, performance.now());
   state.recorder?.frame(now);
   if (state.lastFrameAt) state.fps += (1000 / (now - state.lastFrameAt) - state.fps) * 0.1;
   state.lastFrameAt = now;
@@ -568,6 +609,8 @@ function stopSource() {
   els.video.srcObject = null;
   state.tracks = [];
   state.lastFrameAt = 0;
+  state.ms = null;
+  els.timing.textContent = '';
   tracker?.reset();
   stage.forget();
 }

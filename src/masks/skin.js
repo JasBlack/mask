@@ -23,6 +23,21 @@ const LOOK_SIDE = 28 * Math.PI / 180; // how far an eye turns to the side at a f
 const LOOK_UP = 20 * Math.PI / 180;
 const THICK = 0.2; // cm: the skin lies this far off the face it was fitted to, as a real mask would. It hides the rim of
 // the real face where the fitted one is a millimetre or two short (the jaw, which no face point pins down)
+// ... but not at the lids and the lips: there the skin's edge is the opening, and a thick edge closes it. The edge of
+// a lid faces straight down (or up), so 2 mm on each took the eye from 8 mm open to under 5 and laid the lips over
+// each other (the owner, 0.9.0: "gives me squinty eyes"). The thickness comes in over this far from each opening, cm
+const LID_THIN = 1.2;
+const LIP_THIN = 1.5;
+// An eye is turned until its pupil lies on the wearer's own, as the tracker's iris points give it: no further than
+// this (radians: to the side, up, down), and easing in over EYE_EASE seconds, because an iris point trembles by a
+// pixel. Until 0.9.1 the eyes went by the tracker's look scores alone, 20 degrees at most: with the camera below the
+// face and the wearer looking at the screen the lids came down further than the eye turned, and half the iris was
+// under the lid.
+const EYE_SIDE = 40 * Math.PI / 180;
+const EYE_UP = 30 * Math.PI / 180;
+const EYE_DOWN = 38 * Math.PI / 180;
+const EYE_EASE = 0.045;
+const IRIS = [473, 468]; // the tracker's point at the middle of each iris: the wearer's left eye, then the right
 const LEARN_FOR = 900; // frames the shape of the face is gathered from; after that it is known and held
 // colours of what is not skin, by part (gnm-head.bin): white of the eye, iris, pupil, clear front, teeth, gums,
 // tongue, inside of the mouth, the socket behind an eye. Skin is 1: the material's own colour. (Light, not what is
@@ -103,12 +118,66 @@ function prepare(head) {
   const eyes = [1, 2].map((e) => { const list = []; for (let i = 0; i < V; i++) if (head.eye[i] === e) list.push(i); return Uint16Array.from(list); });
   const skinVertices = [];
   for (let i = 0; i < V; i++) if (head.part[i] === 0 && head.cover[i]) skinVertices.push(i);
-  return { head, model: new SkinModel(head), colors, eyes, skinVertices: Uint16Array.from(skinVertices) };
+  return { head, model: new SkinModel(head), colors, eyes, skinVertices: Uint16Array.from(skinVertices), thick: thickness(head), gaze: gazes(head, eyes) };
+}
+
+/**
+ * How much of the skin's thickness each vertex has (0 to 1): none at the rim of an eye or of the mouth, all of it
+ * LID_THIN or LIP_THIN away, measured along the skin's own edges.
+ */
+function thickness(head) {
+  const V = head.vertices, P = head.positions, T = head.triangles;
+  // the rims: skin that a triangle joins to the socket behind an eye (9) or to the inside of the mouth (8)
+  const far = new Float64Array(V).fill(Infinity), reach = new Float32Array(V);
+  const [is, ic] = head.ranges.inner;
+  for (let t = is; t < is + ic; t += 3) {
+    const tri = [T[t], T[t + 1], T[t + 2]];
+    const eye = tri.some((i) => head.part[i] === 9), mouth = tri.some((i) => head.part[i] === 8);
+    if (!eye && !mouth) continue;
+    for (const i of tri) if (head.part[i] === 0) { far[i] = 0; reach[i] = eye ? LID_THIN : LIP_THIN; }
+  }
+  // (64-bit sums: in 32 bits a stored sum can compare as shorter than itself, and this would never settle)
+  const [ss, sc] = head.ranges.skin;
+  const edges = [];
+  for (let t = ss; t < ss + sc; t += 3) {
+    for (const [u, v] of [[T[t], T[t + 1]], [T[t + 1], T[t + 2]], [T[t + 2], T[t]]]) {
+      edges.push(u, v, Math.hypot(P[u * 3] - P[v * 3], P[u * 3 + 1] - P[v * 3 + 1], P[u * 3 + 2] - P[v * 3 + 2]));
+    }
+  }
+  const most = Math.max(LID_THIN, LIP_THIN);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let e = 0; e < edges.length; e += 3) {
+      const u = edges[e], v = edges[e + 1], l = edges[e + 2];
+      if (far[u] + l < far[v] && far[u] < most) { far[v] = far[u] + l; reach[v] = reach[u]; changed = true; }
+      if (far[v] + l < far[u] && far[v] < most) { far[u] = far[v] + l; reach[u] = reach[v]; changed = true; }
+    }
+  }
+  const out = new Float32Array(V).fill(1);
+  for (let i = 0; i < V; i++) {
+    if (!(far[i] < reach[i])) continue;
+    const x = far[i] / reach[i];
+    out[i] = x * x * (3 - 2 * x);
+  }
+  return out;
+}
+
+/** Each eye at rest: how far its pupil is from the middle of the ball, and how far up from straight ahead it looks. */
+function gazes(head, eyes) {
+  const P = head.positions;
+  return eyes.map((list, e) => {
+    let n = 0, x = 0, y = 0, z = 0;
+    for (const i of list) if (head.part[i] === 3) { n++; x += P[i * 3]; y += P[i * 3 + 1]; z += P[i * 3 + 2]; }
+    const c = head.eyeCentres;
+    const d = n ? [x / n - c[e * 3], y / n - c[e * 3 + 1], z / n - c[e * 3 + 2]] : [0, 0, 1.3];
+    const r = Math.hypot(d[0], d[1], d[2]);
+    return { radius: r, up: Math.asin(d[1] / r) };
+  });
 }
 
 function create() {
   if (!shared) return { object: new THREE.Group(), update() {}, dispose() {} }; // (not fetched yet: main.js waits for it)
-  const { head, model, colors, eyes, skinVertices } = shared;
+  const { head, model, colors, eyes, skinVertices, thick, gaze } = shared;
   const V = head.vertices, K = head.shapeCount, E = head.names.length;
   const geometry = new THREE.BufferGeometry();
   const position = new THREE.BufferAttribute(new Float32Array(head.positions), 3).setUsage(THREE.DynamicDrawUsage);
@@ -142,6 +211,8 @@ function create() {
   const shapeUsed = new Float32Array(K);
   const centres = new Float32Array(head.eyeCentres);
   let colour = '', calls = 0, hard = false;
+  const turned = [null, null]; // where each eye looks now: [to the side, up], eased
+  const toCamera = new THREE.Matrix4(), seen = new THREE.Vector3(), ray = new THREE.Vector3();
 
   // The beard of tentacles: made the first time it is asked for. Each tentacle rides on its own vertex of the jaw,
   // so the beard follows the chin as the mouth opens and takes the wearer's own jaw line as the face's shape is
@@ -151,6 +222,10 @@ function create() {
     const roots = (shared.roots ??= jawRoots(head));
     const assets = buildTentacles(beardSpecs(head, roots));
     const made = createTentacles(assets, BEARD_LOOKS, HEAD_PROXY);
+    // Its light travels down each tentacle in the picture itself. The halo round that light is a second render of
+    // everything, blurred and laid over (bloom.js): on this mask it was a render, five blurs and a copy of the whole
+    // picture more for every frame, for a soft edge on a few stripes. Not worth a frame's time: it is left out.
+    made.object.traverse((o) => { o.userData.glowSelf = false; });
     mesh.add(made.object);
     return { ...made, assets, roots, rest: assets.rest.slice() };
   }
@@ -229,14 +304,56 @@ function create() {
         p[j] += s * mv[n * 3]; p[j + 1] += s * mv[n * 3 + 1]; p[j + 2] += s * mv[n * 3 + 2];
       }
     }
-    // the eyes look where the wearer's do: each ball turned about its own middle
+    // the correction of the pose, in head space: turned about the middle of the face, then shifted
+    const R = fit.turn, d = fit.shift, [px, py, pz] = model.pivot;
+    mesh.matrix.set(
+      R[0], R[1], R[2], px + d[0] - (R[0] * px + R[1] * py + R[2] * pz),
+      R[3], R[4], R[5], py + d[1] - (R[3] * px + R[4] * py + R[5] * pz),
+      R[6], R[7], R[8], pz + d[2] - (R[6] * px + R[7] * py + R[8] * pz),
+      0, 0, 0, 1,
+    );
+    mesh.matrixWorldNeedsUpdate = true;
+
+    // The eyes look where the wearer's do: each ball turned about its own middle. From the tracker's scores, and
+    // where this frame has the wearer's own irises, onto them: the line of sight through an iris point meets the
+    // ball where the pupil has to be.
     const g = (n) => blend[n] ?? 0;
     const looks = [
       [(g('eyeLookOutLeft') - g('eyeLookInLeft')) * LOOK_SIDE, (g('eyeLookUpLeft') - g('eyeLookDownLeft')) * LOOK_UP],
       [(g('eyeLookInRight') - g('eyeLookOutRight')) * LOOK_SIDE, (g('eyeLookUpRight') - g('eyeLookDownRight')) * LOOK_UP],
     ];
+    if (lm && view && lm.length > IRIS[0]) {
+      const { w, h, f } = view;
+      toCamera.multiplyMatrices(view.root, mesh.matrix);
+      const size = Math.cbrt(Math.abs(toCamera.determinant())) || 1;
+      const aimed = [null, null];
+      for (let e = 0; e < 2; e++) {
+        const c = seen.set(centres[e * 3], centres[e * 3 + 1], centres[e * 3 + 2]).applyMatrix4(toCamera);
+        const at = lm[IRIS[e]];
+        ray.set((at.x * w - w / 2) / f, -(at.y * h - h / 2) / f, -1).normalize();
+        // how squarely the eye is seen: on the far side of a turned head its iris point is a guess
+        const el = toCamera.elements, facing = -(el[8] * c.x + el[9] * c.y + el[10] * c.z) / (size * c.length());
+        const trust = Math.min(1, Math.max(0, (facing - 0.3) / 0.25));
+        if (!trust) continue;
+        const along = ray.dot(c), r = gaze[e].radius * size, inside = along * along - c.lengthSq() + r * r;
+        // (a line of sight that misses the ball: the place on it nearest the ball's middle, and the limits below)
+        ray.multiplyScalar(along - Math.sqrt(Math.max(0, inside))).sub(c);
+        // into the head's own axes (the matrix is a turn and one size: its transpose turns back)
+        const gx = el[0] * ray.x + el[1] * ray.y + el[2] * ray.z, gy = el[4] * ray.x + el[5] * ray.y + el[6] * ray.z, gz = el[8] * ray.x + el[9] * ray.y + el[10] * ray.z;
+        const l = Math.hypot(gx, gy, gz) || 1;
+        const side = Math.min(EYE_SIDE, Math.max(-EYE_SIDE, Math.atan2(gx, gz)));
+        const up = Math.min(EYE_UP, Math.max(-EYE_DOWN, Math.asin(Math.max(-1, Math.min(1, gy / l))) - gaze[e].up));
+        aimed[e] = [looks[e][0] + (side - looks[e][0]) * trust, looks[e][1] + (up - looks[e][1]) * trust];
+      }
+      // (both eyes look up or down together: what one is seen to do steadies the other)
+      if (aimed[0] && aimed[1]) aimed[0][1] = aimed[1][1] = (aimed[0][1] + aimed[1][1]) / 2;
+      for (let e = 0; e < 2; e++) if (aimed[e]) looks[e] = aimed[e];
+    }
+    const ease = dt > 0 ? 1 - Math.exp(-dt / EYE_EASE) : 1;
     for (let e = 0; e < 2; e++) {
-      const [side, up] = looks[e];
+      const now = (turned[e] ??= looks[e].slice());
+      now[0] += (looks[e][0] - now[0]) * ease; now[1] += (looks[e][1] - now[1]) * ease;
+      const [side, up] = now;
       if (Math.abs(side) < 0.01 && Math.abs(up) < 0.01) continue;
       const cy = Math.cos(side), sy = Math.sin(side), cx = Math.cos(-up), sx = Math.sin(-up);
       const ox = centres[e * 3], oy = centres[e * 3 + 1], oz = centres[e * 3 + 2];
@@ -265,18 +382,8 @@ function create() {
       nrm[j] /= l; nrm[j + 1] /= l; nrm[j + 2] /= l;
     }
     normal.needsUpdate = true;
-    // the skin's thickness
-    for (const i of skinVertices) { const j = i * 3; p[j] += nrm[j] * THICK; p[j + 1] += nrm[j + 1] * THICK; p[j + 2] += nrm[j + 2] * THICK; }
-
-    // the correction of the pose, in head space: turned about the middle of the face, then shifted
-    const R = fit.turn, d = fit.shift, [px, py, pz] = model.pivot;
-    mesh.matrix.set(
-      R[0], R[1], R[2], px + d[0] - (R[0] * px + R[1] * py + R[2] * pz),
-      R[3], R[4], R[5], py + d[1] - (R[3] * px + R[4] * py + R[5] * pz),
-      R[6], R[7], R[8], pz + d[2] - (R[6] * px + R[7] * py + R[8] * pz),
-      0, 0, 0, 1,
-    );
-    mesh.matrixWorldNeedsUpdate = true;
+    // the skin's thickness (none at the lids and the lips: `thickness`)
+    for (const i of skinVertices) { const j = i * 3, k = THICK * thick[i]; p[j] += nrm[j] * k; p[j + 1] += nrm[j + 1] * k; p[j + 2] += nrm[j + 2] * k; }
 
     // the beard of tentacles: each one's resting shape moved with its own place on the jaw, then the physics
     if (tentacles && !beard) beard = grow();
@@ -300,7 +407,7 @@ function create() {
   for (const i of skinVertices) geometry.boundingBox.expandByPoint(at.fromArray(position.array, i * 3));
   geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
   return {
-    object: root, update, fit,
+    object: root, update, fit, mesh,
     dispose() { geometry.dispose(); for (const m of materials) m.dispose(); beard?.dispose(); beard?.assets.geo.dispose(); beard?.assets.suckers?.dispose(); },
   };
 }

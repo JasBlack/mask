@@ -72,6 +72,10 @@ export class Track {
 // MediaPipe needs timestamps that only go up, per task. The segmenter is shared by both engines' trackers, so the
 // clock is one for the page, not one per tracker: a tracker made later would otherwise start it again from 10.
 const CLOCK = { ts: 10 };
+/** A picture out with the labelling thread for longer than this (ms) means the thread has stopped. */
+const STUCK = 5000;
+/** Labels older than this (ms) are of another moment (the face was not read for a while): not moved, made anew. */
+const STALE = 1000;
 /** How much of the forearm behind a hand its close-up takes in, cm. */
 const FOREARM_SEEN = 10;
 
@@ -91,6 +95,14 @@ export class HeadTracker {
     this.segCtx = this.segCanvas.getContext('2d', { alpha: false, willReadFrequently: false });
     /** The last labelling: { classes: Uint8Array, w, h } in a small copy of the picture, or null. */
     this.segments = null;
+    /**
+     * Labels that may be a frame or two old (see _loose): set while the only thing that reads them is the paint
+     * under a mask that lies on the face, which hides the face without them. With a `labeller` (landmarkers.js:
+     * the segmenter on a thread of its own) and a frame that came in `live`, the page then never waits for them.
+     */
+    this.looseSegments = false;
+    this.labeller = null;
+    this._moved = null;
     /** MediaPipe's hand landmarker and a segmenter for close-ups, { hands, close }, once they have been loaded
      *  (they are only fetched when asked for: see main.js). */
     this.hander = null;
@@ -122,7 +134,7 @@ export class HeadTracker {
     this.poseMode = 'auto';
     /** Follow whole bodies, not only heads: the body tracker then runs on every frame and each head carries a body. */
     this.wantBody = false;
-    this.stats = { faceMs: 0, poseMs: 0, ranPose: false, zooms: 0, segMs: 0, handMs: 0 };
+    this.stats = { faceMs: 0, poseMs: 0, ranPose: false, zooms: 0, segMs: 0, handMs: 0, labelMs: 0, labelAge: 0 };
     this._nextId = 1;
     this._lastT = null;
     this._frame = 0;
@@ -140,11 +152,18 @@ export class HeadTracker {
     this._lastT = null;
     this.segments = null;
     this.hands = null;
+    this.labeller?.forget();
   }
 
   /** Label every pixel of a small copy of the picture: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 other. */
-  _segment(image, w, h) {
+  _segment(image, w, h, tMs) {
     if (!this.wantSegments || !this.segmenter) { this.segments = null; return; }
+    if (this._live && this.looseSegments && this.labeller && !this.labeller.broken && !this.labeller.slow) {
+      // nobody to paint: nothing to label. Somebody whose face is not read this frame (a profile, a hold) is covered
+      // by what the labels say, so those are made now, of this very frame, as below
+      if (!this.tracks.length) { this.segments = null; this.stats.segMs = 0; return; }
+      if (this.tracks.every((t) => t.landmarks) && this._loose(image, w, h, tMs)) return;
+    }
     const t0 = performance.now();
     const sw = Math.min(w, 384), sh = Math.max(1, Math.round((h * sw) / w));
     const c = this.segCanvas;
@@ -154,7 +173,8 @@ export class HeadTracker {
     const mask = r.categoryMask;
     if (mask) {
       const data = mask.getAsUint8Array();
-      const seg = (this.segments?.classes?.length === data.length) ? this.segments : { classes: new Uint8Array(data.length), w: mask.width, h: mask.height };
+      // (its own array, kept from frame to frame: never one the labeller handed over)
+      const seg = (this._own?.classes.length === data.length) ? this._own : (this._own = { classes: new Uint8Array(data.length), w: mask.width, h: mask.height });
       seg.classes.set(data);
       seg.w = mask.width; seg.h = mask.height;
       this.segments = seg;
@@ -163,6 +183,69 @@ export class HeadTracker {
     }
     r.close?.();
     this.stats.segMs = performance.now() - t0;
+  }
+
+  /**
+   * Labels the page does not wait for. This frame goes out to be labelled on another thread (if the last one is
+   * back), and what is handed on are the newest labels there are: a frame or two old, so they are moved to where
+   * each head is now, by how far it has moved and grown in the picture since. Hair and a beard go with the head, so
+   * that is nearly all of what changed. Only for the paint under a mask that lies on the face (`looseSegments`).
+   * @returns {boolean} false while there are no labels to go by (the first frame of a source, after a jump in
+   *   time, after a while with the face not read): that frame is labelled on the spot
+   */
+  _loose(image, w, h, tMs) {
+    const t0 = performance.now();
+    const lab = this.labeller;
+    const sw = Math.min(w, 384), sh = Math.max(1, Math.round((h * sw) / w));
+    if (!lab.busy) {
+      const c = this.segCanvas;
+      if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
+      this.segCtx.drawImage(image, 0, 0, sw, sh);
+      lab.send(c, { at: tMs, heads: this.tracks.map((t) => ({ id: t.id, cx: t.cx / w, cy: t.cy / h, size: t.sizePx / w })) });
+    }
+    // (a computer too slow for this is found out by how long an answer takes: Labeller.slow. Here only a thread
+    // that has stopped answering altogether)
+    if (lab.waiting > STUCK) { lab.broken = true; console.warn('[mask] the labelling thread stopped answering'); return false; }
+    const got = lab.latest;
+    if (!got || got.w * sh !== got.h * sw || tMs - got.at > STALE) return false;
+    this.stats.labelAge = tMs - got.at;
+    this.segments = this._follow(got, w, h);
+    this.stats.labelMs = lab.ms;
+    this.stats.segMs = performance.now() - t0;
+    return true;
+  }
+
+  /** Labels of a moment ago, moved to where the heads are now. */
+  _follow(got, w, h) {
+    const { classes, w: sw, h: sh } = got;
+    // where each head was then and is now, in the labels' own pixels: p_then = then + (p_now - now) / grown
+    const moves = [];
+    let still = true;
+    for (const t of this.tracks) {
+      const was = got.heads.find((x) => x.id === t.id);
+      if (!was || !(was.size > 0)) continue;
+      const m = { x: (t.cx / w) * sw, y: (t.cy / h) * sh, x0: was.cx * sw, y0: was.cy * sh, k: Math.min(1.5, Math.max(0.67, was.size / (t.sizePx / w))) };
+      if (Math.abs(m.x - m.x0) > 0.4 || Math.abs(m.y - m.y0) > 0.4 || Math.abs(m.k - 1) > 0.004) still = false;
+      moves.push(m);
+    }
+    if (still || !moves.length) return got;
+    const n = sw * sh;
+    const out = this._moved?.classes.length === n ? this._moved : (this._moved = { classes: new Uint8Array(n), w: sw, h: sh });
+    out.w = sw; out.h = sh;
+    const to = out.classes;
+    for (let y = 0, i = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++, i++) {
+        // (each place goes with the head it is nearest)
+        let m = moves[0];
+        if (moves.length > 1) {
+          let best = Infinity;
+          for (const q of moves) { const d = (x - q.x) ** 2 + (y - q.y) ** 2; if (d < best) { best = d; m = q; } }
+        }
+        const fx = Math.round(m.x0 + (x - m.x) * m.k), fy = Math.round(m.y0 + (y - m.y) * m.k);
+        to[i] = fx >= 0 && fy >= 0 && fx < sw && fy < sh ? classes[fy * sw + fx] : 0;
+      }
+    }
+    return out;
   }
 
   /**
@@ -175,7 +258,7 @@ export class HeadTracker {
    *   side, score, seg }] or null
    */
   _hands(image, w, h, f) {
-    if (!this.wantHands || !this.hander) { this.hands = null; return; }
+    if (!this.wantHands || !this.hander) { this.hands = null; this.stats.handMs = 0; return; }
     const t0 = performance.now();
     const r = this.hander.hands.detectForVideo(image, this._ts);
     const out = [];
@@ -273,7 +356,13 @@ export class HeadTracker {
    * @param {number} tMs the frame's time in ms on any clock that runs forward
    * @returns {Track[]} every head that should be masked in this frame
    */
-  update(image, w, h, tMs) {
+  /**
+   * @param {{ live?: boolean }} [o] live: a frame of a picture that is playing, shown and gone: the labels of a
+   *   moment ago will do for it where `looseSegments` says so. Without it (a frame stepped to, an export) every
+   *   answer is of this very frame
+   */
+  update(image, w, h, tMs, { live = false } = {}) {
+    this._live = live;
     let dt = this._lastT == null ? 1 / 30 : (tMs - this._lastT) / 1000;
     if (!(dt > 0) || dt > 0.5) {
       dt = 1 / 30;
@@ -500,7 +589,7 @@ export class HeadTracker {
     for (const t of this.tracks) t.established = t.seenFrames >= 10;
 
     // ---- every pixel labelled, for the cover; and the hands, to be shown in front of a mask
-    this._segment(image, w, h);
+    this._segment(image, w, h, tMs);
     this._hands(image, w, h, f);
 
     // ---- let go only on evidence, or after the full hold
