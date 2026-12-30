@@ -462,11 +462,20 @@ function timed(began, tracked, drawn) {
   els.timing.textContent = `a frame takes ${n(ms.all)} ms here: ${list}${aside}`;
 }
 
+/** Is there a graphics card behind WebGPU? (A browser can offer WebGPU and have none, or one made up in software.) */
+let card = false;
+async function findCard() {
+  try {
+    const a = await navigator.gpu?.requestAdapter();
+    card = !!a && !(a.info?.isFallbackAdapter ?? a.isFallbackAdapter);
+  } catch { card = false; }
+}
+
 /** The engine to start with. (Until 0.10 the choice was kept as `engine`, with MediaPipe standing for no choice.) */
 function wantedEngine() {
-  // close is a 48 MB download that a camera cannot use without a graphics card: not unasked for on a page with none,
-  // nor on a phone or a tablet (it can be chosen there)
-  const own = navigator.gpu && !navigator.connection?.saveData && !matchMedia('(pointer: coarse)').matches ? 'close' : 'mediapipe';
+  // close is a 48 MB download that a camera cannot use without a graphics card: not unasked for on a computer with
+  // none, nor on a phone or a tablet (it can be chosen there)
+  const own = card && !navigator.connection?.saveData && !matchMedia('(pointer: coarse)').matches ? 'close' : 'mediapipe';
   const asked = query.get('engine') ?? prefs.tracker ?? (prefs.engine === 'rtmw3d' ? 'rtmw3d' : own);
   return ['close', 'mediapipe', 'rtmw3d'].includes(asked) ? asked : own;
 }
@@ -1345,6 +1354,7 @@ async function init() {
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
   // the engine chosen last time, else the best this page can run (MediaPipe follows while it loads)
+  await findCard();
   const want = wantedEngine();
   if (want !== 'mediapipe') useEngine(want, { save: false });
 }
