@@ -12,7 +12,7 @@
 // Such a pair is made by laying a cut-out hand over a clip: no clip of a real hand comes with its own truth, so a
 // real one is checked by eye in the saved pictures (source, without, with).
 // EVERY=5 saves every fifth frame (default 6). SCENE=layer runs it as a layer. FACE=cut|drawn|none for the Scribble.
-// ENGINE=rtmw3d for the other engine. Needs "npm run build" and "npm run preview" (port 5421).
+// ENGINE=close|rtmw3d for the other engines. Needs "npm run build" and "npm run preview" (port 5421).
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -24,7 +24,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto(`http://127.0.0.1:5421/?delegate=cpu&engine=${process.env.ENGINE ?? 'mediapipe'}`);
 await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
-if (process.env.ENGINE === 'rtmw3d') await page.waitForFunction(() => window.__mask.tracker?.kind === 'rtmw3d', null, { timeout: 300000 });
+if (['close', 'rtmw3d'].includes(process.env.ENGINE)) await page.waitForFunction((e) => window.__mask.tracker?.kind === e, process.env.ENGINE, { timeout: 300000 });
 await page.evaluate((id) => window.__mask.selectMask(id), mask);
 if (process.env.FACE) await page.evaluate((f) => window.__mask.setMaskFace(f), process.env.FACE);
 if (process.env.SCENE) await page.evaluate((s) => window.__mask.setScene(s), process.env.SCENE);

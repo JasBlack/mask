@@ -21,6 +21,8 @@ export const HOLD = 'hold';
 const TUNE = {
   [FACE]: { xy: [2.5, 0.12], z: [1.2, 0.05], rot: [2.5, 2.5] },
   [BODY]: { xy: [1.4, 0.06], z: [0.6, 0.02], rot: [0.9, 0.8] },
+  // a pose from Google's 729 points (closeTracker.js): steady by itself, and any smoothing is a mask that trails
+  close: { xy: [12, 1], z: [3, 0.2], rot: [6, 8] },
 };
 
 export const EAR_MID = new THREE.Vector3(...CANON.earMid);
@@ -50,6 +52,8 @@ export class Track {
     this.blend = {};
     /** The face landmarks of this very frame, unsmoothed; null unless state is FACE. */
     this.landmarks = null;
+    /** The head fitted to Google's 729 points in this very frame (closeFit.js), or null: closeTracker.js. */
+    this.close = null;
     /** Head centre and width in picture pixels, unsmoothed: used to match detections and to place the privacy patch. */
     this.cx = 0; this.cy = 0; this.sizePx = 0;
     this.born = tMs;
@@ -134,6 +138,9 @@ export class HeadTracker {
     this.poseMode = 'auto';
     /** Follow whole bodies, not only heads: the body tracker then runs on every frame and each head carries a body. */
     this.wantBody = false;
+    /** Run the body tracker on this frame whatever was found (closeTracker.js asks now and then). */
+    this._askBody = false;
+    this.persons = null;
     this.stats = { faceMs: 0, poseMs: 0, ranPose: false, zooms: 0, segMs: 0, handMs: 0, labelMs: 0, labelAge: 0 };
     this._nextId = 1;
     this._lastT = null;
@@ -365,6 +372,14 @@ export class HeadTracker {
    *   answer is of this very frame
    */
   update(image, w, h, tMs, { live = false } = {}) {
+    const { dt, f } = this._begin(h, tMs, live);
+    const dets = this._faces(image, w, h);
+    const bodyOf = this._match(image, w, h, tMs, dt, f, dets);
+    return this._settle(image, w, h, f, dt, tMs, bodyOf);
+  }
+
+  /** The clocks of a new frame, and the lens (px). */
+  _begin(h, tMs, live) {
     this._live = live;
     let dt = this._lastT == null ? 1 / 30 : (tMs - this._lastT) / 1000;
     if (!(dt > 0) || dt > 0.5) {
@@ -375,10 +390,12 @@ export class HeadTracker {
     this._lastT = tMs;
     this._ts += Math.max(1, Math.round(dt * 1000));
     this._frame++;
-    const f = h / 2 / Math.tan(THREE.MathUtils.degToRad(FOV_DEG) / 2);
+    return { dt, f: h / 2 / Math.tan(THREE.MathUtils.degToRad(FOV_DEG) / 2) };
+  }
 
-    // ---- faces
-    let t0 = performance.now();
+  /** The faces MediaPipe finds in the whole picture. */
+  _faces(image, w, h) {
+    const t0 = performance.now();
     const fr = this.face.detectForVideo(image, this._ts);
     this.stats.faceMs = performance.now() - t0;
     const dets = [];
@@ -404,12 +421,24 @@ export class HeadTracker {
 
     // the same face twice (it happens with more than one face allowed): keep the larger
     dedupe(dets, (d) => d.size, 0.5);
+    return dets;
+  }
 
+  /**
+   * Whose face is whose, who is followed from the body, and who is new.
+   * @param {object[]} dets the faces found in this frame
+   * @param {Map<Track, object>} [faceOf] heads whose face is already known (closeTracker.js)
+   * @returns {Map<Track, object>} which body belongs to which head
+   */
+  _match(image, w, h, tMs, dt, f, dets, faceOf = new Map()) {
+    let t0;
+    const known = faceOf.size;
     // ---- match faces to the heads already followed
-    const faceOf = new Map();
     const pairs = [];
     for (const t of this.tracks) {
+      if (faceOf.has(t)) continue;
       for (const d of dets) {
+        if (d.used) continue;
         const cost = Math.hypot(t.cx - d.cx, t.cy - d.cy) / Math.max(t.sizePx, d.size, 1);
         pairs.push({ t, d, cost });
       }
@@ -441,7 +470,7 @@ export class HeadTracker {
     let persons = null;
     // With nobody locked the body tracker runs on every frame: it is what catches a head that comes in turned away.
     const wantPose = this.poseMode === 'always' || this.wantBody
-      || (this.poseMode === 'auto' && (faceless.length > 0 || dets.length === 0));
+      || (this.poseMode === 'auto' && (faceless.length > 0 || (dets.length === 0 && !known) || this._askBody));
     const bodyOf = new Map(); // which body in this frame belongs to which head
     this.stats.ranPose = wantPose;
     if (wantPose) {
@@ -494,13 +523,7 @@ export class HeadTracker {
         if (d) claimed.push(d);
       }
       if (d) {
-        this._measure(t, d, FACE, dt);
-        t.landmarks = d.lm;
-        t.cx = d.cx; t.cy = d.cy; t.sizePx = d.size;
-        t.lastSeen = tMs; t.heldMs = 0;
-        _v.copy(EAR_MID).multiplyScalar(t.scale).applyQuaternion(t.quat).add(t.pos);
-        t.faceDepth = -_v.z; t.faceSeen = tMs;
-        blendToward(t.blend, d.blend, dt);
+        this._lock(t, d, tMs, dt);
         continue;
       }
       t.landmarks = null;
@@ -572,7 +595,19 @@ export class HeadTracker {
       }
     }
 
-    return this._settle(image, w, h, f, dt, tMs, bodyOf);
+    this.persons = persons;
+    return bodyOf;
+  }
+
+  /** A head whose face was read in this frame: d is the face. */
+  _lock(t, d, tMs, dt) {
+    this._measure(t, d, FACE, dt);
+    t.landmarks = d.lm;
+    t.cx = d.cx; t.cy = d.cy; t.sizePx = d.size;
+    t.lastSeen = tMs; t.heldMs = 0;
+    _v.copy(EAR_MID).multiplyScalar(t.scale).applyQuaternion(t.quat).add(t.pos);
+    t.faceDepth = -_v.z; t.faceSeen = tMs;
+    blendToward(t.blend, d.blend, dt);
   }
 
   /** The end of every frame, whichever engine saw it: merge, bodies, labels, and letting go. */
@@ -750,7 +785,7 @@ export class HeadTracker {
       t.vel.set(0, 0, 0);
       return;
     }
-    const tune = TUNE[state];
+    const tune = TUNE[m.close ? 'close' : state];
     [t.fXY.minCutoff, t.fXY.beta] = tune.xy;
     [t.fZ.minCutoff, t.fZ.beta] = tune.z;
     [t.fQ.minCutoff, t.fQ.beta] = tune.rot;

@@ -70,3 +70,18 @@ export function fromScores(names, blend, out) {
   }
   return out;
 }
+
+/**
+ * The other way round: the tracker's scores that an expression of this head stands for, for the masks that go by
+ * them, when the head was read and the scores were not (a profile).
+ * @param {string[]} names the head's expressions
+ * @param {ArrayLike<number>} expr one weight per expression
+ * @returns {{ categoryName: string, score: number }[]} as MediaPipe gives them
+ */
+export function toScores(names, expr) {
+  return Object.entries(SCORES).map(([categoryName, list]) => {
+    let sum = 0;
+    for (const n of list) sum += expr[names.indexOf(n)] ?? 0;
+    return { categoryName, score: sum / list.length };
+  });
+}

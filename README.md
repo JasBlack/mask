@@ -79,12 +79,24 @@ under the picture says the same in words.
 Keys: `Space` pause, `E` export, `R` record, `B` whole body, `V` stage, then layer, `M` mirror, `F` full screen. `guide` in
 the top bar is the short version of this section; the key beside it switches light and dark.
 
-## Two tracking engines
+## Three tracking engines
 
-`mediapipe` is the one the tool started with: a face mesh (478 points and 52 expressions), a separate body
+`close` is the one the tool starts with on a computer with a graphics card (WebGPU: Chrome, Edge, Safari 26).
+MediaPipe finds the faces, and from there Google's own head landmark model follows each head: 729 points in every
+frame, each fixed to one place on a 3D head, which is fitted to them. The square of picture it reads is cut out round
+where your head was a moment ago, so it does not have to find a face again and again: turned to profile, looking
+down, half out of the picture or behind a hand, the head stays locked where the other two let go. Every mask gets
+that steadier place and turn, and the second skin its shape and expression too, so it slides on your skin about a
+third as far. It is a 48 MB download, once; MediaPipe follows while it loads. If your graphics card needs more than
+45 ms for it, or there is none, the camera and playing videos stay with MediaPipe, and `close` is used for paused
+frames and exports, where it may take its time (about a second a frame without a graphics card). The line under the
+keys says which of the two it is. The graphics card is tried on a picture with known answers first, and not used if it
+gets them wrong.
+
+`mediapipe` is a face mesh (478 points and 52 expressions), a separate body
 tracker, and a closer look at small faces. It is small (about 30 MB) and quick, also without a graphics card. Its
-weak point is the turn to profile: the face mesh gives up, the body tracker takes over, and the hand-over between
-two trackers is where it can jump.
+weak point is the turn to profile: the face mesh gives up at about 60 degrees, the body tracker takes over, and the
+hand-over between two trackers is where it can jump.
 
 `rtmw3d` is one model for the whole person. A person detector (RTMDet) finds everybody in the picture, facing the
 camera or not, and RTMW3D reads 133 points from each: body, feet, 68 face points and both hands, with depth. Face
@@ -93,7 +105,7 @@ the face points are still placed in profile, where the head stays locked. The he
 the face points; expressions are read from their shape (eyes, brows, mouth), rougher than MediaPipe's. It is a 235
 MB download the first time it is chosen (the browser keeps it), and it wants a graphics card through WebGPU
 (Chrome, Edge; Safari 26): on the processor alone it manages about one frame every two seconds. The segmenter
-that finds hair and skin for the cover is MediaPipe's in both.
+that finds hair and skin for the cover is MediaPipe's in all three.
 
 Switch between them under Tracking and compare on the same video; the choice is remembered.
 
@@ -259,8 +271,10 @@ close a mask can sit, and the base closer masks can be made on.
 - **The head** is Google's GNM (Apache 2.0): a head with eyes, teeth and a tongue that can take any face's
   proportions (24 directions of face shape are used here) and 68 expressions. It comes as bare geometry; here it
   is one colour with a soft shine. `scripts/make-head.mjs` cuts it from 34 MB to the 4 MB the mask fetches.
-- **The fit** (`src/masks/skinFit.js`). The tracker reports 478 points on your face in every frame. 429 of them
-  have a known place on this head, so in every frame the head is turned, shaped and given an expression until
+- **The fit** (`src/masks/skinFit.js`). With the `close` engine 488 of its 729 points are places on this very head,
+  and it is fitted to those (`src/masks/closeFit.js`); what is left over, a millimetre or so, is taken up by the skin
+  round each point, and lips that meet are closed. With `mediapipe` the tracker reports 478 points on your face in
+  every frame. 429 of them have a known place on this head, so in every frame the head is turned, shaped and given an expression until
   those places fall on the points. Your face's shape is gathered over the first seconds and then kept. No extra
   model runs; it costs a few milliseconds a frame.
 - **How close.** Judged by a second landmark model that the fit never sees: on 20 faces it had never seen the
@@ -344,15 +358,16 @@ npm run dev
 ```
 
 Then open `http://localhost:5420` in Chrome or Edge. `npm install` also copies the tracker's runtime out of
-`node_modules` and downloads its model files into `public/`, once: MediaPipe's three (about 30 MB) and the
-`rtmw3d` engine's two (about 235 MB). `npm run build` writes the
+`node_modules` and downloads its model files into `public/`, once: MediaPipe's three (about 30 MB), the
+`close` engine's (33 MB, and its runtime from `node_modules`) and the `rtmw3d` engine's two (about 235 MB). `npm run build` writes the
 static site to `dist/`. The camera needs `https://` or `localhost`.
 
 ## Publish it
 
 It is a static site with no server side. Published, it still does all its work in the visitor's browser: the
-page, the tracker and the models are downloaded once (about 31 MB compressed, then kept on the device; the `rtmw3d`
-engine another 235 MB and the second skin's head another 4 MB, each only if it is chosen), and no video goes back. You can open a video or start the camera
+page, the tracker and the models are downloaded once (about 31 MB compressed, then kept on the device; another 48 MB for
+the `close` engine where there is a graphics card, 235 MB for `rtmw3d` and 4 MB for the second skin's head, each only
+if it is chosen), and no video goes back. You can open a video or start the camera
 straight away; the picture stays hidden until the tracker is ready.
 
 Every push to `main` is built and published by `.github/workflows/pages.yml`. The repository needs, once:
@@ -369,4 +384,5 @@ turning, and the entry for the card generator.
 MIT licence with the Commons Clause (see `LICENSE`): free to use, including on commercial work, but not to be sold or built into a paid product. Fonts: Archivo and IBM Plex Mono, SIL Open Font License (`public/LICENSES/`). The `rtmw3d` engine's
 models are OpenMMLab's RTMDet and RTMW3D (Apache-2.0), as ONNX exports by bukuroo and RabbitDaisuke on Hugging
 Face; they run on ONNX Runtime Web (MIT). The Second Skin's head is made from Google's GNM head model (Apache-2.0,
-`public/LICENSES/Apache-2.0-GNM.txt`, which also says what was changed).
+`public/LICENSES/Apache-2.0-GNM.txt`, which also says what was changed). The `close` engine is Google's GLR landmark
+model on LiteRT.js (both Apache-2.0, `public/LICENSES/Apache-2.0-GLR-LiteRT.txt`).

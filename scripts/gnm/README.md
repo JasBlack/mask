@@ -16,8 +16,9 @@ on Hugging Face). `scripts/make-head.mjs` cuts it down to the 4 MB `public/model
 ## How it was made
 
 GNM comes with its own landmark model (GLR: 729 points with a known vertex each; the small one is a 33 MB TFLite
-file). It runs in a browser with LiteRT.js, but slowly (about 275 ms a frame on one thread here, MediaPipe 28), so
-it is not part of the tool. It was used once, as the teacher:
+file). It runs in a browser with LiteRT.js, but slowly on a processor (about 275 ms a frame on one thread here,
+MediaPipe 28), so until 0.10.0 it was not part of the tool. It was used once, as the teacher (since then it is also
+what the `close` engine follows heads with, see below):
 
 1. Both trackers were run on the same pictures in a page (GLR through LiteRT.js, MediaPipe as the tool runs it):
    GNM's two demonstration clips (240 frames of expressions, 240 of a head turning through both profiles), two
@@ -56,6 +57,21 @@ difference, so 24 are kept.
 The table was made from two people. The 20 other faces say it carries over, one picture each; nothing here says how
 it does on a face with a beard, glasses, a child's face, or strong make-up. GLR is a model too: "1.6 mm" is the
 distance to where GLR thinks the face is.
+
+## The landmark model in the tool (0.10.0)
+
+The `close` engine runs GLR small in the browser (`src/tracking/landmarks.worker.js`).
+
+- **`glr-webgpu.json`**: the difference between Google's file and the one the tool ships. Through WebGPU, LiteRT.js
+  2.6 got a matrix product with its first input flipped wrong (`BATCH_MATMUL` with `adjX`), and the model has four:
+  the points were 100 px off and more in a square of 448. (Seen on Chromium's software WebGPU, the only one there was
+  to try; whether a real card does the same is not known, and the rewritten steps are right on either.) `made-with/glr-webgpu.py` puts the four another way; then
+  WebGPU and the processor agree to 0.007 px, and the processor's answers are what they were. `fetch-assets.mjs`
+  applies the difference and checks both files by their sha256.
+- **`src/tracking/selftest/`**: a picture of the tool's own head (nobody's face) and the right answers, made by
+  `made-with/close-selftest.mjs`. The page tries a graphics card on it before trusting it.
+- **`src/tracking/closePoints.js`**: which of the 729 points the head is fitted to, and where the 39 MediaPipe
+  points without a place in `points.json` sit on it. Made by `made-with/close-points.mjs`.
 
 ## The scripts
 

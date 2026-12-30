@@ -49,16 +49,17 @@ const fitSliders = all('input[data-fit]');
 
 const stage = new Stage(els.out);
 let tracker = null;
-/** Both engines, once loaded: MediaPipe's landmarkers and the whole-body models. */
-const engines = { lm: null, mediapipe: null, rtmw3d: null, loading: null, hands: null, handsLoading: null, labeller: null, labellerLoading: null };
+/** The engines, once loaded: MediaPipe's landmarkers, those with Google's 729 points beside them, and the whole-body models. */
+const engines = { lm: null, mediapipe: null, close: null, rtmw3d: null, loading: null, loadingName: '', hands: null, handsLoading: null, labeller: null, labellerLoading: null };
 
 // the picture uses the family's own colours: read them from the tokens rather than repeat them
 const token = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
 stage.setPalette({ accent: token('--accent'), accent2: token('--accent2'), stage: token('--stage') });
 
+const query = new URLSearchParams(location.search);
 const prefs = store.load('prefs', {
   mask: 'living', underlay: 'pixelate', margin: 1, strict: true, people: 4, peopleChosen: false, look: 'none', keepAudio: true, showMask: true,
-  character: 'head', scene: 'camera', stageLook: 'void', build: 1, engine: 'mediapipe', glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false, skinHair: 'off', skinTentacles: false,
+  character: 'head', scene: 'camera', stageLook: 'void', build: 1, glow: 1, maskColor: '#ff4d6d', maskFace: 'cut', underlayFlat: 'off', keyColor: 'green', withVideo: true, handsFront: false, skinHair: 'off', skinTentacles: false,
 });
 const fits = store.load('fits', {});
 const masks = [living, scribble, skin, satyr, helm, bag];
@@ -282,7 +283,7 @@ function syncBody() {
     if (tracker.looseSegments && tracker.kind !== 'rtmw3d' && !engines.labeller && engines.labellerLoading === null && engines.lm) {
       engines.labellerLoading = createLabeller(engines.lm).then((made) => {
         engines.labeller = made;
-        for (const t of [engines.mediapipe, engines.rtmw3d]) if (t) t.labeller = made;
+        for (const t of [engines.mediapipe, engines.close, engines.rtmw3d]) if (t) t.labeller = made;
       }, (err) => {
         // (it stays as it was in 0.9.0: labelled on the page's own thread, every frame)
         console.warn('[mask] no labelling thread:', err);
@@ -433,7 +434,7 @@ function describe() {
     text = `${what}${whole}${where} · ${state.fps.toFixed(0)} fps · ${stage.w} × ${stage.h}`;
   }
   els.status.textContent = text;
-  if (tracker?.kind === 'rtmw3d' && performance.now() - (state.engineShown ?? 0) > 500) {
+  if ((tracker?.kind === 'rtmw3d' || tracker?.kind === 'close') && performance.now() - (state.engineShown ?? 0) > 500) {
     state.engineShown = performance.now();
     describeEngine();
   }
@@ -446,7 +447,7 @@ function describe() {
 function timed(began, tracked, drawn) {
   const s = tracker.stats, r = stage.report.ms, ms = (state.ms ??= {});
   const parts = {
-    all: drawn - began, face: s.faceMs + (s.ranPose ? s.poseMs : 0) + (s.detMs ?? 0), labels: tracker.wantSegments ? s.segMs : 0,
+    all: drawn - began, face: s.faceMs + (s.ranPose ? s.poseMs : 0) + (s.detMs ?? 0) + (s.closeMs ?? 0), labels: tracker.wantSegments ? s.segMs : 0,
     hands: tracker.wantHands ? s.handMs : 0, mask: r.mask, paint: r.paint, picture: drawn - tracked - r.mask - r.paint,
   };
   for (const k in parts) ms[k] = ms[k] == null ? parts[k] : ms[k] + (parts[k] - ms[k]) * 0.08;
@@ -461,54 +462,91 @@ function timed(began, tracked, drawn) {
   els.timing.textContent = `a frame takes ${n(ms.all)} ms here: ${list}${aside}`;
 }
 
+/** The engine to start with. (Until 0.10 the choice was kept as `engine`, with MediaPipe standing for no choice.) */
+function wantedEngine() {
+  // close is a 48 MB download that a camera cannot use without a graphics card: not unasked for on a page with none,
+  // nor on a phone or a tablet (it can be chosen there)
+  const own = navigator.gpu && !navigator.connection?.saveData && !matchMedia('(pointer: coarse)').matches ? 'close' : 'mediapipe';
+  const asked = query.get('engine') ?? prefs.tracker ?? (prefs.engine === 'rtmw3d' ? 'rtmw3d' : own);
+  return ['close', 'mediapipe', 'rtmw3d'].includes(asked) ? asked : own;
+}
 const choice = () => els.enginePick.querySelector('[aria-pressed=true]')?.dataset.value;
 
 function describeEngine() {
-  if (engines.loading && choice() === 'rtmw3d') return; // the download reports itself
+  if (engines.loading && choice() === engines.loadingName) return; // the download reports itself
   if (tracker?.kind === 'rtmw3d') {
     const s = tracker.stats;
     const on = tracker.engine.device === 'webgpu' ? 'the graphics card (webgpu)' : 'the processor: slow. a browser with webgpu is much quicker';
     const times = s.poseMs ? ` · ${Math.round(s.detMs)} + ${Math.round(s.poseMs)} ms a frame` : '';
     els.engine.textContent = `tracker: rtmw3d on ${on}${times}. face, body and hands in one model, also in profile`;
+  } else if (tracker?.kind === 'close') {
+    const { marks, resting } = tracker, ms = marks.ms ? `, ${Math.round(marks.ms)} ms a face` : '';
+    els.engine.textContent = marks.broken ? 'tracker: mediapipe. the close model stopped; choose it again to restart it'
+      : !resting ? `tracker: 729 points on the skin, on the graphics card${ms}, with mediapipe beside it. holds in profile and behind a hand`
+        : `tracker: mediapipe for the camera and playing video: the close model is too slow for that ${marks.device === 'webgpu' ? `here (${Math.round(marks.ms)} ms)` : 'without webgpu'}. a paused frame and an export are read with it, which takes longer and sits closer`;
   } else if (engines.lm) {
-    els.engine.textContent = `tracker: mediapipe on ${engines.lm.delegate.toLowerCase()} · models ${engines.lm.localModels ? 'served from this page' : 'fetched from storage.googleapis.com'}. rtmw3d is a 235 mb download, once`;
+    els.engine.textContent = `tracker: mediapipe on ${engines.lm.delegate.toLowerCase()} · models ${engines.lm.localModels ? 'served from this page' : 'fetched from storage.googleapis.com'}. close is a 48 mb download, rtmw3d 235 mb, once each`;
   }
 }
 
-/** Switch the tracking engine. RTMW3D is downloaded the first time (then kept by the browser). */
-async function useEngine(name) {
-  if (!engines.mediapipe) { setSeg(els.enginePick, 'mediapipe'); toast('the tracker is still getting ready. a moment'); return; }
+/** Fetch and start what an engine needs beyond MediaPipe. Everything is kept by the browser after the first time. */
+const LOAD = {
+  async close(progress) {
+    const [{ createLandmarkModel }, { CloseTracker }, { loadHead }] = await Promise.all([
+      import('./tracking/landmarkModel.js'), import('./tracking/closeTracker.js'), import('./masks/gnmHead.js')]);
+    const head = await loadHead();
+    const marks = await createLandmarkModel({
+      accelerator: query.get('delegate') === 'cpu' ? 'wasm' : 'webgpu',
+      onProgress: (f) => progress(f < 1 ? `close tracking: downloading ${Math.round(f * 100)}%. mediapipe follows meanwhile` : 'close tracking: starting'),
+    });
+    return new CloseTracker(engines.lm, marks, head);
+  },
+  async rtmw3d(progress) {
+    const eng = await createWholeBody({
+      onProgress(what, f, bytes) {
+        const much = f < 1 ? `${Math.round(f * 100)}%` : bytes ? `${Math.round(bytes / 1e6)} mb` : '';
+        progress(what === 'starting' ? 'rtmw3d: starting'
+          : f === 1 && !bytes ? `rtmw3d: reading the ${what} from this browser`
+            : `rtmw3d: downloading the ${what} ${much}`.trim());
+      },
+    });
+    return new WholeBodyTracker(eng, engines.lm);
+  },
+};
+
+/** Switch the tracking engine. Its models are downloaded the first time; the one in use follows in the meantime. */
+async function useEngine(name, { save = true } = {}) {
+  if (!engines.mediapipe) { toast('the tracker is still getting ready. a moment'); setSeg(els.enginePick, wantedEngine()); return; }
   if (state.exporting || state.calibrating) { setSeg(els.enginePick, tracker?.kind ?? 'mediapipe'); toast('finish the export or the fit first'); return; }
   setSeg(els.enginePick, name);
-  if (name === 'rtmw3d' && !engines.rtmw3d) {
-    engines.loading ??= (async () => {
-      const show = (what, f, bytes) => {
-        if (choice() !== 'rtmw3d') return; // switched back meanwhile: the download carries on quietly
-        const much = f < 1 ? `${Math.round(f * 100)}%` : bytes ? `${Math.round(bytes / 1e6)} mb` : '';
-        els.engine.textContent = what === 'starting' ? 'rtmw3d: starting'
-          : f === 1 && !bytes ? `rtmw3d: reading the ${what} from this browser`
-            : `rtmw3d: downloading the ${what} ${much}`.trim();
-      };
-      els.engine.textContent = 'rtmw3d: loading';
-      const eng = await createWholeBody({ onProgress: show });
-      engines.rtmw3d = new WholeBodyTracker(eng, engines.lm);
-    })();
-    try {
-      await engines.loading;
-    } catch (err) {
-      console.error(err);
-      toast(`rtmw3d did not load: ${String(err.message || err).toLowerCase()}`);
+  if (engines.close?.marks.broken) engines.close = null; // (it stopped: a new one is started when it is asked for)
+  if (LOAD[name] && !engines[name]) {
+    // (one at a time: an engine asked for while another one loads waits its turn)
+    while (engines.loading) { try { await engines.loading; } catch { /* said below, by whoever asked for it */ } if (choice() !== name) return; }
+    if (!engines[name]) {
+      engines.loadingName = name;
+      els.engine.textContent = `${name}: loading`;
+      const p = LOAD[name]((text) => { if (choice() === name) els.engine.textContent = text; }); // (switched back meanwhile: it carries on quietly)
+      engines.loading = p;
+      try {
+        engines[name] = await p;
+      } catch (err) {
+        console.error(err);
+        toast(`${name === 'close' ? 'close tracking' : name} did not load: ${String(err.message || err).toLowerCase()}`);
+        engines.loading = null;
+        if (choice() === name) setSeg(els.enginePick, tracker?.kind ?? 'mediapipe');
+        describeEngine();
+        return;
+      }
       engines.loading = null;
-      setSeg(els.enginePick, tracker?.kind ?? 'mediapipe');
-      describeEngine();
-      return;
     }
-    engines.loading = null;
     if (choice() !== name) return; // changed mind meanwhile
+    // (an export, a recording or a fit begun while it loaded keeps the engine it started with)
+    while (state.exporting || state.calibrating || state.recorder) { await new Promise((r) => setTimeout(r, 300)); if (choice() !== name) return; }
   }
   const next = engines[name];
   if (!next) return;
-  savePref('engine', name);
+  if (save) savePref('tracker', name);
   if (next !== tracker) {
     tracker?.reset();
     next.reset();
@@ -1229,7 +1267,6 @@ async function init() {
   // ---- the tracker first: its downloads run while the rest of the page is set up. The ways in are usable at
   // once; a video or the camera opened before it is ready waits behind a card, nothing of it shown
   // (?delegate=cpu and ?pose=lite are for testing and for slow machines)
-  const query = new URLSearchParams(location.search);
   const loading = createLandmarkers({
     maxPeople: prefs.people,
     delegate: query.get('delegate') === 'cpu' ? 'CPU' : 'GPU',
@@ -1307,9 +1344,9 @@ async function init() {
     stage, get tracker() { return tracker; }, state, openFile, startCamera, runExport, selectMask, setMaskColor, setMaskFace, setSkinHair, setSkinTentacles, setScene, setKeyColour, setHandsFront, engines, startCalibration, endCalibration, pinAt,
     createLandmarkers, useEngine, FACE_OVAL, FACE, BODY, HOLD,
   };
-  // the other engine, if it was the one chosen last time (MediaPipe follows in the meantime)
-  const want = query.get('engine') ?? prefs.engine;
-  if (want === 'rtmw3d') useEngine('rtmw3d');
+  // the engine chosen last time, else the best this page can run (MediaPipe follows while it loads)
+  const want = wantedEngine();
+  if (want !== 'mediapipe') useEngine(want, { save: false });
 }
 
 init();

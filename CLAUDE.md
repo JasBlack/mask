@@ -16,10 +16,15 @@ it never shared anything with the game.
 - For `hands in front` (0.7.0), loaded only when the key is first turned on: MediaPipe's hand landmarker (21
   points a hand, 7.8 MB) and a second image segmenter with the same multiclass model, in image mode, for the
   close-ups round the hands.
-- A second tracking engine, chosen under Tracking (`engine` pref, `?engine=rtmw3d`): ONNX Runtime Web
+- The `close` engine (0.10.0), the one a page with WebGPU starts with (`tracker` pref, `?engine=close`): MediaPipe
+  finds the faces, Google's GLR small (`glr-head-small.tflite`, 33 MB, 729 points that are vertices of the GNM head)
+  follows them through LiteRT.js (`@litertjs/core`, exact version) in a Web Worker, and the GNM head is fitted to the
+  points. Its runtime is copied to `public/litert/` by `fetch-assets.mjs`; the model is Google's file with four steps
+  rewritten (see Gotchas). Loaded while MediaPipe already tracks.
+- Another tracking engine, chosen under Tracking (`tracker` pref, before 0.10.0 `engine`, `?engine=rtmw3d`): ONNX Runtime Web
   (`onnxruntime-web/webgpu`, WebGPU, else wasm) running RTMDet-nano (person boxes) and RTMW3D-L fp32 (133
   whole-body points with depth per person). Loaded only when chosen; models kept in Cache Storage
-  (`mask-layer-models-v1`, a name kept from before the rename). MediaPipe still loads first and its segmenter serves both engines.
+  (`mask-layer-models-v1`, a name kept from before the rename). MediaPipe still loads first and its segmenter serves all engines.
 - For the Second Skin mask (0.8.0), loaded only when it is first chosen: `public/models/gnm-head.bin` (4 MB), made
   by `scripts/make-head.mjs` from Google's GNM head model (Apache 2.0; `gnm_openxr_head.npz`, 34 MB, downloaded
   into `node_modules/.cache/mask/` and checked by its sha256). No model runs for it: it is fitted to MediaPipe's
@@ -56,6 +61,11 @@ src/tracking/labels.worker.js the segmenter on a thread of its own: labels the p
 src/tracking/headTracker.js   heads in three states (face / body / hold), the zoom pass, smoothing, when to let go;
                               the whole body under each head (33 joints, camera space, cm); the segment labels;
                               the hands (`_hands`) and the close-up labelled round each (`_closeUp`)
+src/tracking/closeTracker.js  the close engine as a HeadTracker: each head read in the square it was in a frame ago
+src/tracking/landmarkModel.js its landmark model from the page's side: a square goes out, 729 points come back
+src/tracking/landmarks.worker.js  LiteRT.js and the model on a thread; tries the graphics card on a known picture
+src/tracking/selftest/        that picture (the tool's own head, nobody's face) and the right answers (generated)
+src/tracking/closePoints.js   which of the 729 points are used, and which vertices they are (generated)
 src/tracking/canonical.js     the head space masks are built in (cm; +X wearer's left, +Y up, +Z out of the face)
 src/tracking/wholeBody.js     the rtmw3d engine's models: download and cache, detect(), estimate() (133 points)
 src/tracking/wholeBodyTracker.js  the rtmw3d engine as a HeadTracker: boxes, matching, head fit, body; async
@@ -83,8 +93,10 @@ src/masks/skin.js             the Second Skin: the GNM head in the wearer's own 
                               its beard of tentacles, hung on the jaw's own vertices
 src/masks/skinFit.js          what lays it there: pose correction, face shape and expression by least squares on
                               the frame's face points (no three.js; runs in Node too)
+src/masks/closeFit.js         ... and to the close engine's points: pose for every mask, shape, expression, what is left
 src/masks/gnmHead.js          reads gnm-head.bin; which tracker score drives which of the head's 68 expressions
 scripts/make-head.mjs         gnm-head.bin from Google's .npz (run by fetch-assets.mjs)
+scripts/gnm/glr-webgpu.json   the difference between Google's landmark model and the one shipped (fetch-assets.mjs)
 scripts/gnm/                  points.json (where MediaPipe's points sit on the GNM head; the alignment; which
                               vertices are face), how it was made and measured (README.md), the scripts that made it
 src/export/exporter.js        frame-by-frame export, live recorder, both constant frame rate
@@ -168,6 +180,10 @@ All need `npm run build`, `npm run preview`, and Playwright with Chromium availa
 - `leak.mjs` marks what it found: the saved picture of a frame that showed real face has the shown pixels in green
   and the judge's face outline in white. Run it over the whole clip, not the first seconds (its last argument
   caps the frames): the Scribble's bare cheek in profile was only in the later turns.
+- `ENGINE=close` before the same scripts runs them on the close engine, on the processor here (about a second a
+  frame): always for every frame, since the scripts step (a playing picture sits out without a graphics card).
+  WebGPU can be had in software, to check that its answers are right, not its speed (12 s a frame): Chromium with
+  `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan`.
 - `ENGINE=rtmw3d` before `leak.mjs`, `people.mjs`, `export.mjs` or `camera.mjs` runs them on the other engine. Headless here there is no
   WebGPU adapter, so it runs on wasm, about 2 s a frame: keep the frame count small.
 
@@ -702,5 +718,32 @@ Unverified:
     `tracker.stats`, `stage.report.ms` and the clock round `stage.render`. It is there because nothing here has a
     graphics card: the owner's computer is the only place the real numbers exist. With the graphics delegate each
     part's number is where the page waited for the card, not what the card worked on.
+
+- The `close` engine (0.10.0; the owner: "i want more perfect tracking, less drop outs, ability for masks to stick to
+  skin better"). What is not obvious:
+  - LiteRT.js 2.6 was wrong on WebGPU for `BATCH_MATMUL` with `adjX` (on the software adapter, the only one here; a
+    real card is not known). No error: the points were 100 px off and more in the model's 448, on every picture,
+    while the processor had them right. Found by
+    making the network answer from halfway and comparing step by step; `scripts/gnm/made-with/glr-webgpu.py` puts
+    those four steps another way. Full instead of half precision changed nothing. When LiteRT.js is updated, run Google's own file against the processor before dropping the patch.
+  - The worker tries a graphics card on a picture with known answers (`check()`), at its own precision, then in full,
+    then leaves it for the processor. Do not take that out: a wrong card is silent. `close-selftest.mjs` makes the
+    picture and the answers again if the model changes.
+  - Without a graphics card, or with one that needs over `LIVE` ms, it rests while a picture plays (`resting`,
+    `_awake`) and MediaPipe tracks alone; paused frames, stepped frames and exports are read with it all the same. So
+    an export can hold on where the live picture let go.
+  - The square is cut out where the head was a frame ago, and that is why it lets go so rarely. No face detector is
+    asked. MediaPipe is still needed for finding a head and for the expression scores.
+  - `_match` adds MediaPipe's own matches to the map it is given, so the heads this model holds are kept apart in
+    `held`. Before that no frame used the model and nothing said so.
+  - Every mask gets its pose; only the Second Skin gets its shape and expression (`skin.js`, `follow`). What the fit
+    leaves over is taken up by the skin round each point (`spread`), without which the lips had a slit when shut;
+    lips are closed when MediaPipe's own lip gap says so (`lipSeam`).
+  - `_rim` does not reach past the outline for it: with the jaw in the right place that reach was a spike below the
+    chin.
+  - Heads measure about 8% larger than MediaPipe's one-size face says, so every mask is that much larger.
+  - LiteRT.js loads its runtime with `importScripts`, which a module worker does not have: `start()` defines it.
+  - Meta's Spark, and Sparkle (the recovered Spark AR editor): Sparkle has no licence and carries Meta's own files, so
+    nothing was taken from it. The landmark model and head are Google's (Apache 2.0).
 
 - **Family eye** (Dec 2026): the animated JAS.BLACK eye in its key tile (34 px, eye 25 px; 32 / 24 on phones) is the last key on the right of the top bar. It opens the family menu: Updates sign-up (POSTs to `https://jas.black/subscribe.php` with `from=mask`, then Kit from the browser), Ko-fi, jas.black. Top-bar keys are 34 px with 10 px type, and the fullscreen and theme icons are the shared SVGs. An iOS-only script after the viewport meta stops focus zoom on inputs. Typing in the menu never reaches the shortcuts (the wrap stops key events).

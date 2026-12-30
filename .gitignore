@@ -2,6 +2,7 @@ node_modules/
 dist/
 # copied / downloaded by scripts/fetch-assets.mjs on npm install
 public/mediapipe/
+public/litert/
 public/models/
 test-media/
 test-out/

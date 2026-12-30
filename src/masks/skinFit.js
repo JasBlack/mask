@@ -18,10 +18,13 @@
 const SIGMA = 1.5; // px: how far off a point may be before it counts as wrong (the tracker's own noise)
 const HUBER = 2.5; // a point further out than this many sigmas pulls less: one bad point does not move the head
 const FACING = 0.2; // a point is used while its surface faces the camera at least this much
-const LAM_SHAPE = 1; // the face shapes are in units of how much people differ: this is that prior
-const LAM_EXPR = 0.15; // an expression nothing asks for stays at rest
-const LAM_SCORES = 0.6; // ... and one the tracker's scores report is believed that much before the points speak
-const LAM_TIME = 0.25; // an expression is held to the frame before by this much (steadier lips)
+/** How hard each thing is held, against how well the points fit. */
+export const PRIOR = {
+  shape: 1, // the face shapes are in units of how much people differ: this is that prior
+  expr: 0.15, // an expression nothing asks for stays at rest
+  scores: 0.6, // ... and one the tracker's scores report is believed that much before the points speak
+  time: 0.25, // an expression is held to the frame before by this much (steadier lips)
+};
 const SHAPE_LIMIT = 4; // no face is further than this from the average, in those units
 
 /** Solve A x = b for a symmetric positive matrix (n x n, row major); A is overwritten. b may hold several columns. */
@@ -53,15 +56,20 @@ function cholSolve(L, n, b, o = 0, stride = 1) {
 
 /** What does not change from person to person: the head's points, and how each shape and expression moves them. */
 export class SkinModel {
-  /** @param head from gnmHead.js */
-  constructor(head) {
+  /**
+   * @param head from gnmHead.js
+   * @param {{ index: ArrayLike<number>, vertices: ArrayLike<number>, weights: ArrayLike<number> }} [table] the points
+   *   and where each sits on the head: the three corners of a triangle and their weights. MediaPipe's, if left out
+   */
+  constructor(head, table = { index: head.pointIndex, vertices: head.pointVertices, weights: head.pointWeights }) {
     this.head = head;
-    const N = (this.N = head.pointIndex.length), K = (this.K = head.shapeCount), E = (this.E = head.names.length);
+    this.table = table;
+    const N = (this.N = table.index.length), K = (this.K = head.shapeCount), E = (this.E = head.names.length);
     const V = head.vertices;
-    this.index = head.pointIndex; // which of MediaPipe's points each one is
+    this.index = table.index; // which of the tracker's points each one is
     const at = (src, i) => {
       // a value at point i: the three corners of its triangle, weighed
-      const v = head.pointVertices, w = head.pointWeights;
+      const v = table.vertices, w = table.weights;
       let x = 0, y = 0, z = 0;
       for (let c = 0; c < 3; c++) { const j = v[i * 3 + c] * 3, k = w[i * 3 + c]; x += src[j] * k; y += src[j + 1] * k; z += src[j + 2] * k; }
       return [x, y, z];
@@ -154,9 +162,12 @@ export class SkinFit {
    * @param {ArrayLike<number>} pose 4 x 4, column major (a three.js Matrix4's elements): head space to camera space
    * @param {{ f: number, cx: number, cy: number }} lens focal length and the middle of the picture, in px
    * @param {Float32Array} scores the expression the tracker's own scores stand for (fromScores)
-   * @param {{ learn?: boolean, passes?: number }} [o] learn: gather the face's shape from this frame too
+   * @param {{ learn?: boolean, passes?: number, turns?: number, sigma?: ArrayLike<number> | null, prior?: typeof PRIOR }} [o]
+   *   learn: gather the face's shape from this frame too. sigma: how far off each point may be, px (by the model's own
+   *   place in the list); with it every point is used, also where the surface faces away: a tracker that says how sure
+   *   it is of each point says so there too. turns: steps on the pose in each pass
    */
-  step(point, pose, lens, scores, { learn = true, passes = 1 } = {}) {
+  step(point, pose, lens, scores, { learn = true, passes = 1, turns = 2, sigma = null, prior = PRIOR } = {}) {
     const m = this.model, { N, K, E, pivot, normals, shapes, exprs, moved } = m;
     const { f, cx, cy } = lens;
     const L = [pose[0], pose[4], pose[8], pose[1], pose[5], pose[9], pose[2], pose[6], pose[10]]; // row major
@@ -180,8 +191,10 @@ export class SkinFit {
         const X = M[0] * px + M[1] * py + M[2] * pz + bx, Y = M[3] * px + M[4] * py + M[5] * pz + by, Z = M[6] * px + M[7] * py + M[8] * pz + bz;
         c[i * 3] = X; c[i * 3 + 1] = Y; c[i * 3 + 2] = Z;
         if (!(Z < -1)) { wgt[i] = 0; continue; }
-        const ru = (cx - f * X / Z - target[i * 2]) / SIGMA, rv = (cy + f * Y / Z - target[i * 2 + 1]) / SIGMA;
+        const sg = sigma ? sigma[i] : SIGMA;
+        const ru = (cx - f * X / Z - target[i * 2]) / sg, rv = (cy + f * Y / Z - target[i * 2 + 1]) / sg;
         res[i * 2] = ru; res[i * 2 + 1] = rv;
+        if (sigma) { const r = Math.hypot(ru, rv); wgt[i] = r > HUBER ? Math.sqrt(HUBER / r) : 1; used++; continue; }
         // does the surface face the camera here? (the far side of a turned face is drawn on its outline: no use)
         const nx = normals[i * 3], ny = normals[i * 3 + 1], nz = normals[i * 3 + 2];
         const gx = (M[0] * nx + M[1] * ny + M[2] * nz) / scale, gy = (M[3] * nx + M[4] * ny + M[5] * nz) / scale, gz = (M[6] * nx + M[7] * ny + M[8] * nz) / scale;
@@ -197,8 +210,8 @@ export class SkinFit {
 
     for (let pass = 0; pass < passes; pass++) {
       this._points();
-      // ---- the pose: two steps of Gauss-Newton on a small turn (about the pivot) and a shift, in head space
-      for (let it = 0; it < 2; it++) {
+      // ---- the pose: a few steps of Gauss-Newton on a small turn (about the pivot) and a shift, in head space
+      for (let it = 0; it < turns; it++) {
         look();
         if (this.used < 30) break;
         const A = new Float64Array(36), g = new Float64Array(6), J = new Float64Array(12);
@@ -207,7 +220,8 @@ export class SkinFit {
           if (!w) continue;
           const X = c[i * 3], Y = c[i * 3 + 1], Z = c[i * 3 + 2];
           // picture from camera space
-          const ux = -f / Z / SIGMA, uz = f * X / (Z * Z) / SIGMA, vy = f / Z / SIGMA, vz = -f * Y / (Z * Z) / SIGMA;
+          const fs = f / (sigma ? sigma[i] : SIGMA);
+          const ux = -fs / Z, uz = fs * X / (Z * Z), vy = fs / Z, vz = -fs * Y / (Z * Z);
           // ... from head space (through L)
           const gu = [ux * L[0] + uz * L[6], ux * L[1] + uz * L[7], ux * L[2] + uz * L[8]];
           const gv = [vy * L[3] + vz * L[6], vy * L[4] + vz * L[7], vy * L[5] + vz * L[8]];
@@ -253,9 +267,9 @@ export class SkinFit {
       // ---- the expression (and what this frame says about the face's shape): linear, for the pose just found
       const lam = new Float64Array(E), x0 = new Float64Array(E);
       for (let k = 0; k < E; k++) {
-        const hold = this._had ? LAM_TIME : 0;
-        lam[k] = LAM_EXPR + LAM_SCORES + hold;
-        x0[k] = (LAM_SCORES * scores[k] + hold * this.expr[k]) / lam[k];
+        const hold = this._had ? prior.time : 0;
+        lam[k] = prior.expr + prior.scores + hold;
+        x0[k] = (prior.scores * scores[k] + hold * this.expr[k]) / lam[k];
       }
       const Hww = new Float64Array(E * E), gw = new Float64Array(E);
       const last = learn && pass === passes - 1;
@@ -265,7 +279,8 @@ export class SkinFit {
         const w = wgt[i];
         if (!w) continue;
         const X = c[i * 3], Y = c[i * 3 + 1], Z = c[i * 3 + 2];
-        const ux = -f / Z / SIGMA * w, uz = f * X / (Z * Z) / SIGMA * w, vy = f / Z / SIGMA * w, vz = -f * Y / (Z * Z) / SIGMA * w;
+        const fs = (f / (sigma ? sigma[i] : SIGMA)) * w;
+        const ux = -fs / Z, uz = fs * X / (Z * Z), vy = fs / Z, vz = -fs * Y / (Z * Z);
         // picture from head space, through the whole pose M
         const g0 = ux * M[0] + uz * M[6], g1 = ux * M[1] + uz * M[7], g2 = ux * M[2] + uz * M[8];
         const h0 = vy * M[3] + vz * M[6], h1 = vy * M[4] + vz * M[7], h2 = vy * M[5] + vz * M[8];
@@ -278,15 +293,17 @@ export class SkinFit {
           av[n] = h0 * exprs[j] + h1 * exprs[j + 1] + h2 * exprs[j + 2];
           tu += au[n] * this.expr[k]; tv += av[n] * this.expr[k];
         }
-        for (let k = 0; k < K; k++) {
-          const j = (k * N + i) * 3;
-          bu[k] = g0 * shapes[j] + g1 * shapes[j + 1] + g2 * shapes[j + 2];
-          bv[k] = h0 * shapes[j] + h1 * shapes[j + 1] + h2 * shapes[j + 2];
-          tu += bu[k] * this.shape[k]; tv += bv[k] * this.shape[k];
+        // the expression is solved with the shape as it is known
+        const eu = tu, ev = tv;
+        // ... and the shape with its own part in the target too
+        if (last) {
+          for (let k = 0; k < K; k++) {
+            const j = (k * N + i) * 3;
+            bu[k] = g0 * shapes[j] + g1 * shapes[j + 1] + g2 * shapes[j + 2];
+            bv[k] = h0 * shapes[j] + h1 * shapes[j + 1] + h2 * shapes[j + 2];
+            tu += bu[k] * this.shape[k]; tv += bv[k] * this.shape[k];
+          }
         }
-        // the expression is solved with the shape as it is known: take the shape's part out of the target
-        let eu = tu, ev = tv;
-        for (let k = 0; k < K; k++) { eu -= bu[k] * this.shape[k]; ev -= bv[k] * this.shape[k]; }
         for (let n = 0; n < list.length; n++) {
           const k = list[n];
           gw[k] += au[n] * eu + av[n] * ev;
@@ -330,7 +347,7 @@ export class SkinFit {
         }
         this.frames++;
         const S = new Float64Array(K * K), s = Float64Array.from(this._s);
-        for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) S[a * K + b] = (this._S[a * K + b] + this._S[b * K + a]) / 2 + (a === b ? LAM_SHAPE : 0);
+        for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) S[a * K + b] = (this._S[a * K + b] + this._S[b * K + a]) / 2 + (a === b ? prior.shape : 0);
         cholesky(S, K); cholSolve(S, K, s);
         // the expression was solved for the shape before this: its target moves with the shape
         for (let k = 0; k < E; k++) { let v = 0; for (let q = 0; q < K; q++) v += Hbw[q * E + k] * (Math.max(-SHAPE_LIMIT, Math.min(SHAPE_LIMIT, s[q])) - this.shape[q]); gw[k] -= v; }
@@ -368,7 +385,7 @@ export class SkinFit {
     this._points();
     look();
     const far = [];
-    for (let i = 0; i < N; i++) if (wgt[i]) far.push(Math.hypot(res[i * 2], res[i * 2 + 1]) * SIGMA);
+    for (let i = 0; i < N; i++) if (wgt[i]) far.push(Math.hypot(res[i * 2], res[i * 2 + 1]) * (sigma ? sigma[i] : SIGMA));
     far.sort((a, b) => a - b);
     this.error = far.length ? far[far.length >> 1] : 0;
     return this;

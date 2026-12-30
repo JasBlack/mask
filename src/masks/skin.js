@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { loadHead, fromScores } from './gnmHead.js';
 import { SkinModel, SkinFit } from './skinFit.js';
+import { spread } from './closeFit.js';
 import { buildTentacles, createTentacles, K as POINTS } from './tentacles.js';
 import { HEAD_PROXY } from '../tracking/canonical.js';
 
@@ -28,6 +29,12 @@ const THICK = 0.2; // cm: the skin lies this far off the face it was fitted to, 
 // each other (the owner, 0.9.0: "gives me squinty eyes"). The thickness comes in over this far from each opening, cm
 const LID_THIN = 1.2;
 const LIP_THIN = 1.5;
+// Where the lips meet: vertices that lie this close with the mouth shut (cm), and how far round them the skin goes along.
+const SEAM = 0.16;
+const SEAM_WIDE = 0.8;
+// Lips less than SHUT apart are shut, more than PARTED apart are left as they are (cm).
+const SHUT = 0.1;
+const PARTED = 0.24;
 // An eye is turned until its pupil lies on the wearer's own, as the tracker's iris points give it: no further than
 // this (radians: to the side, up, down), and easing in over EYE_EASE seconds, because an iris point trembles by a
 // pixel. Until 0.9.1 the eyes went by the tracker's look scores alone, 20 degrees at most: with the camera below the
@@ -162,6 +169,52 @@ function thickness(head) {
   return out;
 }
 
+/**
+ * Where the lips meet: pairs of a vertex on the upper lip and the one it lies on when the mouth is shut, and for the
+ * skin round them which pair it goes with and how much.
+ * @returns {{ pairs: Uint16Array, moves: { v: number, pair: number, share: number }[] }}
+ */
+function lipSeam(head) {
+  const P = head.positions, T = head.triangles, [ss, sc] = head.ranges.skin, normal = new Map(), next = new Map();
+  const near = (v) => Math.abs(P[v * 3]) < 3.2 && P[v * 3 + 1] > -6.6 && P[v * 3 + 1] < -2.4 && P[v * 3 + 2] > 3.5;
+  const apart = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
+  for (let t = ss; t < ss + sc; t += 3) {
+    const [a, b, c] = [T[t], T[t + 1], T[t + 2]];
+    if (!near(a) || !near(b) || !near(c)) continue;
+    const u = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), w = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const v of [a, b, c]) {
+      const m = normal.get(v) ?? [0, 0, 0];
+      for (let k = 0; k < 3; k++) m[k] += n[k];
+      normal.set(v, m);
+      const list = next.get(v) ?? new Set();
+      for (const o of [a, b, c]) if (o !== v) list.add(o);
+      next.set(v, list);
+    }
+  }
+  for (const m of normal.values()) { const l = Math.hypot(...m) || 1; for (let k = 0; k < 3; k++) m[k] /= l; }
+  const down = [...normal.keys()].filter((v) => normal.get(v)[1] < -0.15), up = [...normal.keys()].filter((v) => normal.get(v)[1] > 0.15);
+  const pairs = [], far = new Map();
+  const add = (u, l) => { for (const v of [u, l]) far.set(v, { d: 0, pair: pairs.length / 2, side: v === u ? 1 : -1 }); pairs.push(u, l); };
+  for (const u of down) {
+    let best = SEAM, at = -1;
+    for (const l of up) { const d = apart(u, l); if (d < best && normal.get(u)[0] * normal.get(l)[0] + normal.get(u)[1] * normal.get(l)[1] + normal.get(u)[2] * normal.get(l)[2] < 0.3) { best = d; at = l; } }
+    if (at >= 0) add(u, at);
+  }
+  // (each vertex goes with the nearest of them along the skin: never from one lip to the other)
+  const queue = [...far.keys()];
+  for (let q = 0; q < queue.length; q++) {
+    const a = far.get(queue[q]);
+    for (const v of next.get(queue[q])) {
+      const d = a.d + apart(queue[q], v), old = far.get(v);
+      if (d < SEAM_WIDE && !(old && old.d <= d + 1e-9)) { far.set(v, { d, pair: a.pair, side: a.side }); queue.push(v); }
+    }
+  }
+  return { pairs: Uint16Array.from(pairs), moves: [...far].map(([v, { d, pair, side }]) => { const x = 1 - d / SEAM_WIDE; return { v, pair, share: 0.5 * side * x * x * (3 - 2 * x) }; }) };
+}
+
+const smooth = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+
 /** Each eye at rest: how far its pupil is from the middle of the ball, and how far up from straight ahead it looks. */
 function gazes(head, eyes) {
   const P = head.positions;
@@ -211,8 +264,9 @@ function create() {
   const shapeUsed = new Float32Array(K);
   const centres = new Float32Array(head.eyeCentres);
   let colour = '', calls = 0, hard = false;
+  let sealed = null, sticky = 0;
   const turned = [null, null]; // where each eye looks now: [to the side, up], eased
-  const toCamera = new THREE.Matrix4(), seen = new THREE.Vector3(), ray = new THREE.Vector3();
+  const toCamera = new THREE.Matrix4(), seat = new THREE.Matrix4(), seen = new THREE.Vector3(), ray = new THREE.Vector3();
 
   // The beard of tentacles: made the first time it is asked for. Each tentacle rides on its own vertex of the jaw,
   // so the beard follows the chin as the mouth opens and takes the wearer's own jaw line as the face's shape is
@@ -263,6 +317,22 @@ function create() {
   }
 
   /**
+   * The head as the `close` engine has fitted it to this frame's 729 points (closeFit.js): its shape, its expression,
+   * and its pose, taken as the correction of the pose the mask hangs on.
+   */
+  let known = false;
+  function follow(near, root) {
+    shared.spread ??= spread(head, near.model);
+    known = true; // (from now on this is the wearer's shape: not learnt again from MediaPipe's points)
+    fit.shape.set(near.fit.shape);
+    fit.expr.set(near.fit.expr);
+    const e = toCamera.copy(root).invert().multiply(seat.fromArray(near.pose)).elements, R = fit.turn, [x, y, z] = model.pivot;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) R[r * 3 + c] = e[c * 4 + r];
+    for (let r = 0; r < 3; r++) fit.shift[r] = e[12 + r] - [x, y, z][r] + R[r * 3] * x + R[r * 3 + 1] * y + R[r * 3 + 2] * z;
+    fit._had = true;
+  }
+
+  /**
    * @param {object} o
    * @param {object} [o.track] the head as tracked; with `landmarks` (the face points of this frame) the mask is laid
    *   on them, without it follows the pose and the scores like any other mask
@@ -277,15 +347,17 @@ function create() {
       Object.assign(materials[0], { transparent: !hard, alphaTest: hard ? 0.5 : 0, needsUpdate: true });
     }
     fromScores(head.names, blend, scores);
-    const lm = track?.landmarks;
+    const lm = track?.landmarks, near = view ? track?.close : null;
     // holes only where the face is read this frame (or for a picture of the mask alone): a mask that is only near
     // the face must not open on it
     const open = face === 'cut' && (!!lm || !track);
     for (const m of inside) m.visible = !open;
-    if (lm && view) {
+    if (near) {
+      follow(near, view.root);
+    } else if (lm && view) {
       const { w, h } = view;
       // the shape of the face is gathered from every frame at first, then from every third, then it is known
-      const learn = fit.frames < LEARN_FOR && (fit.frames < 120 || calls++ % 3 === 0);
+      const learn = !known && fit.frames < LEARN_FOR && (fit.frames < 120 || calls++ % 3 === 0);
       fit.step((i) => [lm[i].x * w, lm[i].y * h], view.root.elements, { f: view.f, cx: w / 2, cy: h / 2 }, scores, { learn, passes: fit.frames === 0 ? 3 : 1 });
     } else {
       fit.relax(scores, dt);
@@ -304,6 +376,29 @@ function create() {
         p[j] += s * mv[n * 3]; p[j + 1] += s * mv[n * 3 + 1]; p[j + 2] += s * mv[n * 3 + 2];
       }
     }
+    // the last millimetre: each point's own place against the fitted head's, spread over the skin round it
+    if (near) {
+      const { start, point, share } = shared.spread, { pull } = near;
+      for (const v of skinVertices) {
+        for (let n = start[v], end = start[v + 1]; n < end; n++) {
+          const q = point[n] * 3, w = share[n];
+          p[v * 3] += w * pull[q]; p[v * 3 + 1] += w * pull[q + 1]; p[v * 3 + 2] += w * pull[q + 2];
+        }
+      }
+    }
+    // Lips that nearly touch, touch: the points have shut lips up to a millimetre apart, more when they are pursed,
+    // and teeth shone through. MediaPipe's own lip points know a shut mouth: when they say so a wider gap closes too.
+    const says = near?.lips == null ? 0 : 1 - smooth((near.lips - 0.1) / 0.12);
+    sticky += (says - sticky) * (1 - Math.exp(-dt / 0.04));
+    const { pairs, moves } = (shared.seam ??= lipSeam(head));
+    const shut = (sealed ??= new Float32Array(pairs.length));
+    for (let n = 0; n < pairs.length; n += 2) {
+      const u = pairs[n] * 3, l = pairs[n + 1] * 3;
+      const dy = p[l + 1] - p[u + 1] - base[l + 1] + base[u + 1], dz = p[l + 2] - p[u + 2] - base[l + 2] + base[u + 2];
+      const k = 1 - smooth((-dy - SHUT - 0.3 * sticky) / (PARTED - SHUT));
+      shut[n] = k * dy; shut[n + 1] = k * dz;
+    }
+    for (const { v, pair, share } of moves) { p[v * 3 + 1] += share * shut[pair * 2]; p[v * 3 + 2] += share * shut[pair * 2 + 1]; }
     // the correction of the pose, in head space: turned about the middle of the face, then shifted
     const R = fit.turn, d = fit.shift, [px, py, pz] = model.pivot;
     mesh.matrix.set(
@@ -329,8 +424,8 @@ function create() {
       const aimed = [null, null];
       for (let e = 0; e < 2; e++) {
         const c = seen.set(centres[e * 3], centres[e * 3 + 1], centres[e * 3 + 2]).applyMatrix4(toCamera);
-        const at = lm[IRIS[e]];
-        ray.set((at.x * w - w / 2) / f, -(at.y * h - h / 2) / f, -1).normalize();
+        const at = near?.gaze ? near.gaze[e] : [lm[IRIS[e]].x * w, lm[IRIS[e]].y * h];
+        ray.set((at[0] - w / 2) / f, -(at[1] - h / 2) / f, -1).normalize();
         // how squarely the eye is seen: on the far side of a turned head its iris point is a guess
         const el = toCamera.elements, facing = -(el[8] * c.x + el[9] * c.y + el[10] * c.z) / (size * c.length());
         const trust = Math.min(1, Math.max(0, (facing - 0.3) / 0.25));

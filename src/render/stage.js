@@ -450,7 +450,8 @@ export class Stage {
       // front, where it would stand under the chin as a flat band.
       _v.set(0, 0, 1).applyQuaternion(t.quat);
       const facing = -_v.dot(t.pos) / (t.pos.length() || 1);
-      const turned = Math.min(1, Math.max(0, (RIM_TURN[0] - facing) / (RIM_TURN[0] - RIM_TURN[1])));
+      // (the head fitted to Google's points reaches both: there the longer fill stood out under the chin as a spike)
+      const turned = t.close ? 0 : Math.min(1, Math.max(0, (RIM_TURN[0] - facing) / (RIM_TURN[0] - RIM_TURN[1])));
       const chin = RIM_CHIN * turned * turned * (3 - 2 * turned);
       let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
       const ul = Math.hypot(ux, uy) || 1;

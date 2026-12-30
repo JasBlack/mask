@@ -1,6 +1,6 @@
 {
   "name": "mask",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "preview": "vite preview --port 5421 --host 127.0.0.1"
   },
   "dependencies": {
+    "@litertjs/core": "2.6.0",
     "@mediapipe/tasks-vision": "1.1.1",
     "mediabunny": "1.66.0",
     "onnxruntime-web": "1.27.0",
