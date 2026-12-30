@@ -333,8 +333,28 @@ Works (checked in headless Chromium, software rendering, on public sample footag
   locked in 72 of 120 frames against MediaPipe's 55, body fallback 1 against 22, picture hidden 4 against 6), the
   live camera loop and switching engines both ways. Head turn in profile about 60 degrees at most, like MediaPipe's.
 
+- The `close` engine (0.10.0). Everything here on the processor, every frame waited for: it says what an export gets
+  and what a graphics card should get live, not how fast. 16 public clips (2,054 frames; one to four people, webcams,
+  selfies, a walk, profiles, heads half out of the picture), old engine against new on the same build:
+  - The face not read in 5 frames instead of 190: the talking clip 3 of 240 (107), the walk 0 of 240 (26), the far
+    group 0 of 150 (39), women's faces 2 of 206 (7), the close-up 0 of 93 (6), the turn 0 of 72 (5); none on the
+    other ten with either.
+  - How far a mask slides on the skin, against optical flow of the skin itself, over ten frames, median (15 clips; the
+    backlit one has too little to follow): a rigid mask 0.53 times as far as before (0.28 to 0.80, one clip 1.29: a
+    head hardly moving, 0.65 to 0.84 mm), the Second Skin 0.74 times (one clip, two people, 1.8: 1.2 to 2.1 mm). From
+    one frame to the next it is up to 0.15 mm more on heads that sit still and a half to a third on ones that move.
+  - Seen: the Second Skin on the face in full profile both ways, looking down, half out of the picture, on a man in
+    profile with sunglasses MediaPipe never found, and nothing of it on the back of a head.
+  - WebGPU in software: the worker's own answers within 0.001 px of the processor's in the page, and the picture with
+    known answers passed.
+  - In the page at desktop and phone width: the three keys fit, switching both ways, remembered after a reload; asked
+    for by itself only on a computer with a real card (six cases with a made-up `navigator.gpu`); no errors.
+
 Known limits:
 
+- The `close` engine: 48 MB more to download, once. A head has to be found by MediaPipe or the body tracker first (the
+  man in profile above was bare for his first second or so). Its live speed is unknown (see Unverified); without a
+  graphics card the camera and playing videos are tracked as before, so an export can look steadier than the preview.
 - A head never detected cannot be covered: people a few pixels tall in the distance are bare until about 10 px.
 - In full profile the face tracker reports about 60 degrees of turn at most, so head masks look three quarters on.
 - Hands in front is not a roto: the outline is the segmenter's, rounded, so slivers of face show beside the hand
@@ -377,6 +397,9 @@ Known limits:
 
 Unverified:
 
+- The `close` engine on a real graphics card: its speed (the page says it under Tracking), whether half precision is
+  good enough there (the known picture decides), and so whether the camera uses it at all: it needs under 45 ms a frame
+  for every head together. Safari 26. Two people live. Memory on a small computer (two runtimes, 33 MB of model).
 - Hands in front on a real recording of hands (there is none here: the stock footage hosts are blocked, so the
   clip is a hand pasted over a video), on a real camera, with two hands, two people, a head in profile, a bare
   forearm or a real sleeve. Its speed on a graphics card: here the hand tracker and its close-up cost about 450

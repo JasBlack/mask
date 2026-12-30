@@ -86,8 +86,9 @@ MediaPipe finds the faces, and from there Google's own head landmark model follo
 frame, each fixed to one place on a 3D head, which is fitted to them. The square of picture it reads is cut out round
 where your head was a moment ago, so it does not have to find a face again and again: turned to profile, looking
 down, half out of the picture or behind a hand, the head stays locked where the other two let go. Every mask gets
-that steadier place and turn, and the second skin its shape and expression too, so it slides on your skin about a
-third as far. It is a 48 MB download, once; MediaPipe follows while it loads. If your graphics card needs more than
+that steadier place and turn, and the second skin its shape and expression too. On 16 test clips the face was lost in
+5 frames of 2,054, against 190 with MediaPipe, and a mask slid about half as far on the skin (the second skin, which
+already lay closer, a quarter less). It is a 48 MB download, once; MediaPipe follows while it loads. If your graphics card needs more than
 45 ms for it, or there is none, the camera and playing videos stay with MediaPipe, and `close` is used for paused
 frames and exports, where it may take its time (about a second a frame without a graphics card). The line under the
 keys says which of the two it is. The graphics card is tried on a picture with known answers first, and not used if it
