@@ -78,6 +78,8 @@ src/render/stage.js           frame copy -> cover -> 3D -> finished picture; on 
                               as a layer, the character alone on a flat colour
 src/render/cover.js           what hides the real person: segment labels + solid head in 3D + face and limbs;
                               `skin()`: the rest of the head (hair, beard, scalp, ears) in the Second Skin's colour
+src/render/rim.js             the outline of a face as far out as its skin goes: for the fill under the Second Skin
+                              (`Stage._rim`) and for the paint of its hair and beard, so that both reach as far
 src/render/hands.js           hands in front: where the real picture is drawn again over the mask (hand points +
                               the labels of a close-up must agree), and the same as a hole in a layer
 src/render/scenery.js         the stages: sky, floor, dot grid, shadows, a 360 picture
@@ -350,6 +352,18 @@ Works (checked in headless Chromium, software rendering, on public sample footag
     profiles), old engine against new: the face not read in 28 frames instead of 89 (27 of the 28 while the cello player
     is only partly in the picture). A mask slides on the skin, over ten frames, 0.43 times as far as before (a rigid one,
     0.17 to 0.65) and 0.46 times (the Second Skin, 0.23 to 0.85), median of 13 clips; the fourteenth gave no number.
+  - Leak test, `COVER=off FACE=drawn`, on the final build. Bare: pulled faces 0 of 80 frames, turning 2 of 120 (0.24%, the
+    edge of an earlobe; MediaPipe's engine as in 0.9.1, 6 of 240 at the chin's tip), the red beard 1 of 40 (0.25%, a
+    hairline at the jaw). With a look on (`flat`, `smooth`, `dyed`, two also with the tentacle beard) on ten bearded or
+    big people, the turning clip, the pulled faces and two people: no face shown in any of 744 frames. Every frame the
+    test flagged was looked at: its judge's outline on the wall, or its ghost in the turning clip's background (64; at 24
+    a second 127 and 129). Labels from the thread (`LIVE=on`, MediaPipe's engine): 0 of 240 and 0 of 72. The Living Satyr
+    and the Scribble: 0 of 24 and 0 of 40 on beards, 0 of 60 each on the turning clip (a build before the last two edits
+    to the paint, which they do not use).
+  - Export with `dyed` and the tentacle beard: 120 frames in, 120 out, the face read in all. Chromium's fake camera with
+    a bearded face: tracked (by MediaPipe, there is no card here), recorded, no errors.
+  - Hands in front with a real hand for the first time (a hand with a brush over a bearded face, 40 frames): shown in
+    front in all 30 frames in which one was found; the brush beyond the fingers stays behind the mask, as said below.
   - WebGPU in software: the worker's own answers within 0.001 px of the processor's in the page, and the picture with
     known answers passed.
   - In the page at desktop and phone width: the three keys fit, switching both ways, remembered after a reload; asked
@@ -405,8 +419,8 @@ Unverified:
 - The `close` engine on a real graphics card: its speed (the page says it under Tracking), whether half precision is
   good enough there (the known picture decides), and so whether the camera uses it at all: it needs under 45 ms a frame
   for every head together. Safari 26. Two people live. Memory on a small computer (two runtimes, 33 MB of model).
-- Hands in front on a real recording of hands (there is none here: the stock footage hosts are blocked, so the
-  clip is a hand pasted over a video), on a real camera, with two hands, two people, a head in profile, a bare
+- Hands in front on more than one real recording of a hand (measured on a hand pasted over a video, seen on one real
+  clip), on a real camera, with two hands, two people, a head in profile, a bare
   forearm or a real sleeve. Its speed on a graphics card: here the hand tracker and its close-up cost about 450
   ms a frame on the processor. Whether its edge flickers at full frame rate (eight frames in a row looked steady).
 - The Second Skin on a child or strong make-up. On a real camera, a graphics card or a phone, and at full frame rate (whether the fit
@@ -626,7 +640,7 @@ Unverified:
     make it hide the face all the same: the skin is pushed 2 mm off the fitted face (`THICK`), the mask is solid
     1.2 cm past the face (`SOLID` in `make-head.mjs`), and under it `Stage._rim` fills this frame's own face
     outline in the mask's colour. Before the three the leak test showed 2 to 3.6% of the face in most frames.
-  - `_rim` reaches further toward the chin as the head turns from the lens (`RIM_CHIN`, `RIM_TURN`): in profile
+  - `_rim` (its outline is made in `rim.js`) reaches further toward the chin as the head turns from the lens (`RIM_CHIN`, `RIM_TURN`): in profile
     the underside of the jaw comes into view. From the front that reach stood under the chin as a flat band, which
     is why it goes by the turn. A larger reach (0.1) changed nothing: the speck left is the chin's tip, which the
     tracker's outline ends before.
@@ -660,7 +674,8 @@ Unverified:
   - `Cover.skin` works on the segmenter's labels at their own size, in plain arrays: no `ctx.filter` (Safari has
     none). Hair and face skin, plus a very little body skin touching them (`SKIN_NECK`), are kept only where they hang
     together with a tracked face (a flood fill from the face's outline) within `Track.reach`, so somebody else's hair,
-    or anything else labelled hair further off, is left alone.
+    or anything else labelled hair further off, is left alone. The outline is the one `_rim` fills (`rim.js`): with a
+    tighter one of its own a sliver under a turned chin was bare as soon as the neck was no longer painted along.
   - Holes in that shape are filled. The segmenter labels patches inside a beard as body skin or clothes; a hole
     there showed the picture through the paint. (On the owner's picture, which had the old violet mask in it, that
     hole looked like a fault of the mask itself: a depth prepass, an alpha remap and a cut under the jaw were all
@@ -785,13 +800,15 @@ Unverified:
       neck was taken along, and hair of somebody beside them ran into it. For the paint alone the labels are now of a
       close-up round the heads (`HeadTracker._box`), only while every head has face points and nothing else reads them.
       It stays put until a head nears its edge.
-    - `Track.reach` is narrow before the face and wide behind it, by the turn.
+    - `Track.reach` is narrow before the face and wide behind it, by the turn (a bun is 1.9 head sizes back).
+    - Body skin is only taken along where it touches face skin. Where it touches hair it is a hand in it, which was
+      given a line of paint along its fingers.
     - The roots of the cut-out ears stood off as nubs below the ears of broad faces: `earRoots` lays them flat, and the
       strip of skin behind the hole, a thorn beside the cheek from some angles, is faded out (`behindEar`).
     - `_rim` fills the fitted outline and, toward the lens, MediaPipe's too (`RIM_OTHER`): with the fitted one alone the
       jaw leaked, up to 1.07% of the face in a quarter of the frames of the pulled faces.
     - The judge of the leak test is less sure of a bearded profile than the tool: twice its outline ran out over the wall
-      (20% and 17% "shown"). Look at the saved picture before believing a number.
+      (20% and 17% "shown"), and on a third clip its tip did in 20 of 40 frames (0.5%). Look at the saved picture before believing a number.
   - The gnm-v4-lite model (Hugging Face, `sayakaaiart/gnm-v4-lite`) was tried and left: the same landmark model in another
     format, slower here on the processor (1002 ms against 750), with a larger runtime. Its half-precision file needs a
     card with f16, which nothing here has.

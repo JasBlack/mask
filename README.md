@@ -317,8 +317,9 @@ close a mask can sit, and the base closer masks can be made on.
   the face showed in any of 240 frames of pulled faces. On 240 frames of a head turning through both profiles, a
   speck at the tip of the chin showed in 6, all near full profile (under 1% of the face's outline); there the
   lashes of the far eye can stand out past the mask's edge too. With `smooth` or `dyed` under it nothing showed
-  in any of those frames. It
-  does **not** hide the shape of your face, which is the point of it: your profile, your jaw and your proportions
+  in any of those frames. (With the `close` engine, every second frame of the same clip: the edge of an earlobe in 2 of
+  120, nothing at the chin. On ten people with beards or a big build, with a `hair and beard` look on: nothing in any of
+  400 frames.) It does **not** hide the shape of your face, which is the point of it: your profile, your jaw and your proportions
   are all still there, in one colour, and people who know you may recognise them. With `cut out` your real eyes
   and mouth are in the picture as well. `dyed` keeps your hair and beard as they are, only coloured: they can be
   recognised too. To hide who you are, use a mask that contains the head, or put a cover under this one.
