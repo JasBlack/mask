@@ -439,8 +439,11 @@ export class Stage {
     const ring = settings.maskFace === 'cut';
     octx.fillStyle = settings.maskColor;
     for (const t of tracks) {
-      const lm = t.landmarks;
-      if (!lm) continue;
+      // (with the head fitted to Google's points the outline is that head's: where MediaPipe reads the turn
+      // differently its own stood out past the nose as a fin. And such a head is followed from behind as well,
+      // where the outline of the face lies across the neck.)
+      const lm = t.landmarks && (t.close?.mesh ?? t.landmarks);
+      if (!lm || (t.close && t.facing < 0)) continue;
       let cx = 0, cy = 0;
       for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
       cx = (cx / FACE_OVAL.length) * w; cy = (cy / FACE_OVAL.length) * h;
@@ -448,10 +451,8 @@ export class Stage {
       // Turned away from the lens the underside of the jaw comes into view, and there the face points end before
       // the skin does: the more the head is turned, the further the fill reaches toward the chin. Not from the
       // front, where it would stand under the chin as a flat band.
-      _v.set(0, 0, 1).applyQuaternion(t.quat);
-      const facing = -_v.dot(t.pos) / (t.pos.length() || 1);
       // (the head fitted to Google's points reaches both: there the longer fill stood out under the chin as a spike)
-      const turned = t.close ? 0 : Math.min(1, Math.max(0, (RIM_TURN[0] - facing) / (RIM_TURN[0] - RIM_TURN[1])));
+      const turned = t.close ? 0 : Math.min(1, Math.max(0, (RIM_TURN[0] - t.facing) / (RIM_TURN[0] - RIM_TURN[1])));
       const chin = RIM_CHIN * turned * turned * (3 - 2 * turned);
       let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
       const ul = Math.hypot(ux, uy) || 1;

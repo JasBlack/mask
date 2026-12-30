@@ -33,6 +33,7 @@ export const Q_NOSE_DIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vect
 const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _ahead = new THREE.Vector3(); // (Track.facing's own: it may be asked for in the middle of anything)
 const _prev = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
@@ -71,6 +72,9 @@ export class Track {
     this.fQ = new OneEuro(4);
     this.fS = new OneEuro(1, { minCutoff: 1 });
   }
+
+  /** How squarely the face is turned to the lens: 1 straight on, 0 in profile, -1 seen from behind. */
+  get facing() { return -_ahead.set(0, 0, 1).applyQuaternion(this.quat).dot(this.pos) / (this.pos.length() || 1); }
 }
 
 // MediaPipe needs timestamps that only go up, per task. The segmenter is shared by both engines' trackers, so the

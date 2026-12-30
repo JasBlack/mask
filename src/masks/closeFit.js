@@ -64,6 +64,8 @@ export class CloseFit {
     this.lips = null;
     /** Where each iris is, px: the wearer's left, then the right. */
     this.gaze = null;
+    /** The fitted head as MediaPipe's 478 points, whatever MediaPipe itself read (closeTracker.js). */
+    this.mesh = null;
   }
 
   lose() { this.pose = null; this.fit._had = false; this.pull.fill(0); }

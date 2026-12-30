@@ -324,9 +324,9 @@ export class Cover {
       m.beginPath();
       m.ellipse(t.cx * kx, t.cy * ky, t.sizePx * kx * SKIN_REACH, t.sizePx * ky * SKIN_REACH * 1.25, 0, 0, Math.PI * 2);
       m.fill();
-      const lm = t.state === FACE ? t.landmarks : null;
+      const lm = t.state === FACE && !(t.facing < 0) ? t.landmarks : null;
       if (!lm) {
-        // followed from the pose alone: the middle of the head is all there is to grow from
+        // followed from the pose alone, or seen from behind: the middle of the head is all there is to grow from
         m.fillStyle = '#f00';
         m.beginPath();
         m.ellipse(t.cx * kx, t.cy * ky, t.sizePx * kx * 0.3, t.sizePx * ky * 0.36, 0, 0, Math.PI * 2);

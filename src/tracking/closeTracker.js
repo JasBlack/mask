@@ -210,7 +210,7 @@ export class CloseTracker extends HeadTracker {
     t.close = fit;
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion();
     _m.fromArray(e).decompose(pos, quat, _s);
-    const lm = this._mesh(fit, got.points, lens, w, h);
+    const lm = (fit.mesh = this._mesh(fit, got.points, lens, w, h));
     const a = lm[234], b = lm[454], c = lm[10], d = lm[152];
     return {
       lm, pos, quat, scale: 1, close: true, used: true,

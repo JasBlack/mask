@@ -215,6 +215,21 @@ function lipSeam(head) {
 
 const smooth = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
 
+/**
+ * A head and a neck that are not seen but hide what is behind them. The mask is a shell: followed from behind, which the
+ * `close` engine can, one looked into it, at the backs of the eyes and the teeth on the back of the wearer's head.
+ */
+function solidHead() {
+  const material = new THREE.MeshBasicMaterial({ colorWrite: false }), group = new THREE.Group();
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), material), neck = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 14, 20), material);
+  skull.position.set(0, 1, -5.5); skull.scale.set(7, 10, 5.5);
+  neck.position.set(0, -17, -5.5); // (thin and low: any more hides the mask's own jaw, and the real one shows)
+  for (const m of [skull, neck]) m.renderOrder = -1; // (before anything it is to hide)
+  group.add(skull, neck);
+  group.userData.dispose = () => { skull.geometry.dispose(); neck.geometry.dispose(); material.dispose(); };
+  return group;
+}
+
 /** Each eye at rest: how far its pupil is from the middle of the ball, and how far up from straight ahead it looks. */
 function gazes(head, eyes) {
   const P = head.positions;
@@ -264,7 +279,7 @@ function create() {
   const shapeUsed = new Float32Array(K);
   const centres = new Float32Array(head.eyeCentres);
   let colour = '', calls = 0, hard = false;
-  let sealed = null, sticky = 0;
+  let sealed = null, sticky = 0, solid = null;
   const turned = [null, null]; // where each eye looks now: [to the side, up], eased
   const toCamera = new THREE.Matrix4(), seat = new THREE.Matrix4(), seen = new THREE.Vector3(), ray = new THREE.Vector3();
 
@@ -351,7 +366,7 @@ function create() {
     // holes only where the face is read this frame (or for a picture of the mask alone): a mask that is only near
     // the face must not open on it
     const open = face === 'cut' && (!!lm || !track);
-    for (const m of inside) m.visible = !open;
+    for (const m of inside) m.visible = !open && !(track?.facing < -0.3); // (from that far behind no eye is seen)
     if (near) {
       follow(near, view.root);
     } else if (lm && view) {
@@ -408,6 +423,10 @@ function create() {
       0, 0, 0, 1,
     );
     mesh.matrixWorldNeedsUpdate = true;
+    // (made when a head is first seen from behind; from the front it would only be in the way of the throat)
+    const behind = track?.facing < 0;
+    if (behind && !solid) mesh.add(solid = solidHead());
+    if (solid) solid.visible = behind;
 
     // The eyes look where the wearer's do: each ball turned about its own middle. From the tracker's scores, and
     // where this frame has the wearer's own irises, onto them: the line of sight through an iris point meets the
@@ -503,7 +522,7 @@ function create() {
   geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
   return {
     object: root, update, fit, mesh,
-    dispose() { geometry.dispose(); for (const m of materials) m.dispose(); beard?.dispose(); beard?.assets.geo.dispose(); beard?.assets.suckers?.dispose(); },
+    dispose() { solid?.userData.dispose(); geometry.dispose(); for (const m of materials) m.dispose(); beard?.dispose(); beard?.assets.geo.dispose(); beard?.assets.suckers?.dispose(); },
   };
 }
 

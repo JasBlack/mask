@@ -741,6 +741,12 @@ Unverified:
     lips are closed when MediaPipe's own lip gap says so (`lipSeam`).
   - `_rim` does not reach past the outline for it: with the jaw in the right place that reach was a spike below the
     chin.
+  - It follows heads from behind too (`Track.facing` below 0), which nothing did before, with face points all the
+    while. A mask that is a shell was looked into there: eyeballs and teeth on the back of a head, the fill of `_rim`
+    across the neck. Now an unseen head and neck inside the Second Skin hide what is behind them (`solidHead`, made
+    only then; the neck any thicker cuts off the mask's own jaw), `_rim` and the holes of `Cover.skin` are left out,
+    and `_rim` goes by the fitted head's outline (`close.mesh`), not MediaPipe's, which stood out as a fin where the
+    two read the turn differently. The numbers were all good while this was wrong: look at the pictures.
   - Heads measure about 8% larger than MediaPipe's one-size face says, so every mask is that much larger.
   - LiteRT.js loads its runtime with `importScripts`, which a module worker does not have: `start()` defines it.
   - Meta's Spark, and Sparkle (the recovered Spark AR editor): Sparkle has no licence and carries Meta's own files, so
