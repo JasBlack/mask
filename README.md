@@ -292,10 +292,11 @@ close a mask can sit, and the base closer masks can be made on.
 - **Hair and beard** (`Cover.skin` in `src/render/cover.js`). A long beard, a bald scalp and ears are not face, so
   the bare mask leaves them in the picture. The picture's own labels (hair, face skin, body skin, from the
   segmenter that also serves the covers) say where the rest of your head is: whatever hangs together with your
-  face, within reach of your head, holes filled. `flat` paints that in the mask's colour. `smooth` paints it
-  rounded: the shape is treated as a cushion and lit from the upper left like the mask, so head and mask read as
-  one piece. `dyed` paints skin (scalp, ears, neck under the beard) and shows your real hair and beard in the
-  mask's colour, strands and all. The fill is a flat shape in the picture, not a 3D head: it has no depth, and its
+  face, within reach of your head, holes filled. They are made of a close-up of your head, not of the whole picture,
+  so the edge follows a big beard and the neck under it stays out. `flat` paints that in the mask's colour. `smooth`
+  paints it rounded: the shape is treated as a cushion and lit from the upper left like the mask, so head and mask
+  read as one piece. `dyed` paints skin (scalp, ears) and shows your real hair and beard in the mask's colour,
+  strands and all (what is below your mouth and outside the face counts as beard, whatever the labels call it). The fill is a flat shape in the picture, not a 3D head: it has no depth, and its
   edge is the segmenter's, soft and a little rounded. It costs about 8 ms a frame on a processor (20 for `dyed`).
   As a layer it is part of the layer. On a stage there is nothing real to paint, so the keys are off.
   While a camera or a video plays, the labels for it are made on a thread of their own and the picture does not

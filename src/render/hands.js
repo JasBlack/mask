@@ -84,8 +84,9 @@ export class Hands {
     const hands = tracks.hands;
     this.report = { found: hands?.length ?? 0, shown: 0, tight: 0, behind: 0, doubted: 0, asked: [] };
     if (!hands?.length || !w) return false;
-    // the labels of the whole picture stand in for a hand that has no close-up
-    const whole = tracks.segments ? { ...tracks.segments, x: 0, y: 0, wide: w, high: h } : null;
+    // the labels of the picture stand in for a hand that has no close-up
+    const box = tracks.segments?.box ?? { x: 0, y: 0, wide: w, high: h };
+    const whole = tracks.segments ? { ...tracks.segments, x: box.x, y: box.y, wide: box.wide, high: box.high } : null;
 
     const shown = [];
     for (const hand of hands) {

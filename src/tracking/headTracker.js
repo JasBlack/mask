@@ -75,6 +75,18 @@ export class Track {
 
   /** How squarely the face is turned to the lens: 1 straight on, 0 in profile, -1 seen from behind. */
   get facing() { return -_ahead.set(0, 0, 1).applyQuaternion(this.quat).dot(this.pos) / (this.pos.length() || 1); }
+
+  /**
+   * How far from the middle of this head its hair and beard can be, px: to the left, right, up and down (a long beard,
+   * long hair). A head turned to a side has its back on the other side, and next to nothing before the face: what hair
+   * there is there is somebody else's, beside or in front of it.
+   */
+  get reach() {
+    const r = this.sizePx, turn = _ahead.set(0, 0, 1).applyQuaternion(this.quat).x, much = Math.abs(turn);
+    const part = (a, b) => { const c = Math.min(1, Math.max(0, (much - a) / (b - a))); return c * c * (3 - 2 * c); };
+    const before = (1.1 - 0.52 * part(0.25, 0.55)) * r, behind = (1.1 + 0.5 * part(0.25, 0.9)) * r;
+    return { left: turn < 0 ? before : behind, right: turn < 0 ? behind : before, up: 1.3 * r, down: 1.8 * r };
+  }
 }
 
 // MediaPipe needs timestamps that only go up, per task. The segmenter is shared by both engines' trackers, so the
@@ -84,6 +96,8 @@ const CLOCK = { ts: 10 };
 const STUCK = 5000;
 /** Labels older than this (ms) are of another moment (the face was not read for a while): not moved, made anew. */
 const STALE = 1000;
+/** The close-up of the heads that is labelled for the paint is copied to about this many pixels. */
+const LABELLED = 83000;
 /** How much of the forearm behind a hand its close-up takes in, cm. */
 const FOREARM_SEEN = 10;
 
@@ -101,7 +115,8 @@ export class HeadTracker {
     this.wantSegments = !!segments;
     this.segCanvas = document.createElement('canvas');
     this.segCtx = this.segCanvas.getContext('2d', { alpha: false, willReadFrequently: false });
-    /** The last labelling: { classes: Uint8Array, w, h } in a small copy of the picture, or null. */
+    /** The last labelling: { classes: Uint8Array, w, h, box } of a small copy of the picture, or of the part of it in
+     *  `box` ({ x, y, wide, high }, the picture's pixels: see _box), or null. */
     this.segments = null;
     /**
      * Labels that may be a frame or two old (see _loose): set while the only thing that reads them is the paint
@@ -162,11 +177,12 @@ export class HeadTracker {
     this.tracks.length = 0;
     this._lastT = null;
     this.segments = null;
+    this._boxed = null;
     this.hands = null;
     this.labeller?.forget();
   }
 
-  /** Label every pixel of a small copy of the picture: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 other. */
+  /** Label every pixel of a small copy of the picture, or of a close-up of the heads in it: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 other. */
   _segment(image, w, h, tMs) {
     if (!this.wantSegments || !this.segmenter) { this.segments = null; return; }
     if (this._live && this.looseSegments && this.labeller && !this.labeller.broken && !this.labeller.slow) {
@@ -176,10 +192,7 @@ export class HeadTracker {
       if (this.tracks.every((t) => t.landmarks) && this._loose(image, w, h, tMs)) return;
     }
     const t0 = performance.now();
-    const sw = Math.min(w, 384), sh = Math.max(1, Math.round((h * sw) / w));
-    const c = this.segCanvas;
-    if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
-    this.segCtx.drawImage(image, 0, 0, sw, sh);
+    const box = this._box(w, h), c = this._small(image, box);
     const r = this.segmenter.segmentForVideo(c, this._ts);
     const mask = r.categoryMask;
     if (mask) {
@@ -187,13 +200,50 @@ export class HeadTracker {
       // (its own array, kept from frame to frame: never one the labeller handed over)
       const seg = (this._own?.classes.length === data.length) ? this._own : (this._own = { classes: new Uint8Array(data.length), w: mask.width, h: mask.height });
       seg.classes.set(data);
-      seg.w = mask.width; seg.h = mask.height;
+      seg.w = mask.width; seg.h = mask.height; seg.box = box;
       this.segments = seg;
     } else {
       this.segments = null;
     }
     r.close?.();
     this.stats.segMs = performance.now() - t0;
+  }
+
+  /**
+   * What part of the picture is labelled, in its pixels. The model sees 256 x 256 of whatever it is given, so of the
+   * whole picture it saw a head as a hundred pixels: a beard's edge came out in lumps, and somebody else's hair beside
+   * it ran into it. The paint under a mask that lies on the face only wants the heads it is painted on: for it the
+   * labels are of a close-up round them, for the same work. (Anything else reads the whole picture: the cover hides
+   * people nobody follows, too.) The close-up stays put until a head comes near its edge or it is much too large: a
+   * new one gives slightly other labels.
+   */
+  _box(w, h) {
+    const whole = { x: 0, y: 0, wide: w, high: h };
+    if (!this.looseSegments || !this.tracks.length || !this.tracks.every((t) => t.landmarks)) return whole;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const t of this.tracks) {
+      const r = t.reach, more = 0.15 * t.sizePx; // (the model wants to see a little of what is round it)
+      x0 = Math.min(x0, t.cx - r.left - more); x1 = Math.max(x1, t.cx + r.right + more);
+      y0 = Math.min(y0, t.cy - r.up); y1 = Math.max(y1, t.cy + r.down);
+    }
+    const old = this._boxed;
+    const inside = (v, a, b, top) => v >= a - 1 && v <= b + 1 || (v < 0 && a <= 0) || (v > top && b >= top);
+    if (old && old.frame[0] === w && old.frame[1] === h && inside(x0, old.x, old.x + old.wide, w) && inside(x1, old.x, old.x + old.wide, w) && inside(y0, old.y, old.y + old.high, h) && inside(y1, old.y, old.y + old.high, h)
+      && old.need < 1.3 * (y1 - y0) * (x1 - x0)) return old;
+    const mx = 0.08 * (x1 - x0), my = 0.08 * (y1 - y0);
+    const x = Math.max(0, Math.round(x0 - mx)), y = Math.max(0, Math.round(y0 - my));
+    const wide = Math.min(w, Math.round(x1 + mx)) - x, high = Math.min(h, Math.round(y1 + my)) - y;
+    if (!(wide > 8 && high > 8)) return whole;
+    return (this._boxed = { x, y, wide, high, frame: [w, h], need: (y1 - y0) * (x1 - x0) });
+  }
+
+  /** A small copy of that part of the picture (`need`: it is a close-up). */
+  _small(image, { x, y, wide, high, need }) {
+    const k = Math.min(1, need ? Math.sqrt(LABELLED / (wide * high)) : 384 / wide);
+    const sw = Math.max(1, Math.round(wide * k)), sh = Math.max(1, Math.round(high * k)), c = this.segCanvas;
+    if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
+    this.segCtx.drawImage(image, x, y, wide, high, 0, 0, sw, sh);
+    return c;
   }
 
   /**
@@ -207,12 +257,9 @@ export class HeadTracker {
   _loose(image, w, h, tMs) {
     const t0 = performance.now();
     const lab = this.labeller;
-    const sw = Math.min(w, 384), sh = Math.max(1, Math.round((h * sw) / w));
     if (!lab.busy) {
-      const c = this.segCanvas;
-      if (c.width !== sw || c.height !== sh) { c.width = sw; c.height = sh; }
-      this.segCtx.drawImage(image, 0, 0, sw, sh);
-      lab.send(c, { at: tMs, heads: this.tracks.map((t) => ({ id: t.id, cx: t.cx / w, cy: t.cy / h, size: t.sizePx / w })) });
+      const box = this._box(w, h);
+      lab.send(this._small(image, box), { at: tMs, box, frame: [w, h], heads: this.tracks.map((t) => ({ id: t.id, cx: t.cx / w, cy: t.cy / h, size: t.sizePx / w })) });
     }
     // (a computer too slow for this is found out by how long a labelling takes: Labeller.slow. Here only a picture
     // that never came back: given up, and after a few of those the thread is)
@@ -221,7 +268,7 @@ export class HeadTracker {
       if (lab.broken) console.warn('[mask] the labelling thread stopped answering');
     }
     const got = lab.latest;
-    if (!got || got.w * sh !== got.h * sw || tMs - got.at > STALE) return false;
+    if (!got || got.frame[0] !== w || got.frame[1] !== h || tMs - got.at > STALE) return false;
     this.stats.labelAge = tMs - got.at;
     this.segments = this._follow(got, w, h);
     this.stats.labelMs = lab.ms;
@@ -231,21 +278,21 @@ export class HeadTracker {
 
   /** Labels of a moment ago, moved to where the heads are now. */
   _follow(got, w, h) {
-    const { classes, w: sw, h: sh } = got;
+    const { classes, w: sw, h: sh, box } = got, px = (x) => ((x - box.x) / box.wide) * sw, py = (y) => ((y - box.y) / box.high) * sh;
     // where each head was then and is now, in the labels' own pixels: p_then = then + (p_now - now) / grown
     const moves = [];
     let still = true;
     for (const t of this.tracks) {
       const was = got.heads.find((x) => x.id === t.id);
       if (!was || !(was.size > 0)) continue;
-      const m = { x: (t.cx / w) * sw, y: (t.cy / h) * sh, x0: was.cx * sw, y0: was.cy * sh, k: Math.min(1.5, Math.max(0.67, was.size / (t.sizePx / w))) };
+      const m = { x: px(t.cx), y: py(t.cy), x0: px(was.cx * w), y0: py(was.cy * h), k: Math.min(1.5, Math.max(0.67, was.size / (t.sizePx / w))) };
       if (Math.abs(m.x - m.x0) > 0.4 || Math.abs(m.y - m.y0) > 0.4 || Math.abs(m.k - 1) > 0.004) still = false;
       moves.push(m);
     }
     if (still || !moves.length) return got;
     const n = sw * sh;
     const out = this._moved?.classes.length === n ? this._moved : (this._moved = { classes: new Uint8Array(n), w: sw, h: sh });
-    out.w = sw; out.h = sh;
+    out.w = sw; out.h = sh; out.box = box;
     const to = out.classes;
     for (let y = 0, i = 0; y < sh; y++) {
       for (let x = 0; x < sw; x++, i++) {

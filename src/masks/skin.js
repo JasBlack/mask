@@ -35,6 +35,9 @@ const SEAM_WIDE = 0.8;
 // Lips less than SHUT apart are shut, more than PARTED apart are left as they are (cm).
 const SHUT = 0.1;
 const PARTED = 0.24;
+// Where the holes of the ears are (lowest, highest, back, front), and how far round them the skin is laid flat, cm
+const EAR = [-2.6, 4.2, -6.2, -3];
+const EAR_WIDE = 0.9;
 // An eye is turned until its pupil lies on the wearer's own, as the tracker's iris points give it: no further than
 // this (radians: to the side, up, down), and easing in over EYE_EASE seconds, because an iris point trembles by a
 // pixel. Until 0.9.1 the eyes went by the tracker's look scores alone, 20 degrees at most: with the camera below the
@@ -121,11 +124,20 @@ function prepare(head) {
   const V = head.vertices;
   // (the fourth number is how much of a mask the vertex is: the skin thins out round the face)
   const colors = new Float32Array(V * 4);
-  for (let i = 0; i < V; i++) { colors.set(PARTS[head.part[i]], i * 4); colors[i * 4 + 3] = head.cover[i] / 255; }
+  for (let i = 0; i < V; i++) { colors.set(PARTS[head.part[i]], i * 4); colors[i * 4 + 3] = (head.cover[i] / 255) * (head.part[i] === 0 ? 1 - behindEar(head.positions, i * 3) : 1); }
   const eyes = [1, 2].map((e) => { const list = []; for (let i = 0; i < V; i++) if (head.eye[i] === e) list.push(i); return Uint16Array.from(list); });
   const skinVertices = [];
   for (let i = 0; i < V; i++) if (head.part[i] === 0 && head.cover[i]) skinVertices.push(i);
   return { head, model: new SkinModel(head), colors, eyes, skinVertices: Uint16Array.from(skinVertices), thick: thickness(head), gaze: gazes(head, eyes) };
+}
+
+/**
+ * How far a vertex is behind an ear, 0 to 1. There the skin round the hole of the ear came to a strip a finger wide, and a
+ * head seen from a little to the side had it standing beside the cheek as a thorn. It is no part of a face.
+ */
+function behindEar(P, j) {
+  const x = Math.abs(P[j]), y = P[j + 1], z = P[j + 2];
+  return x > 4.5 && y < EAR[1] + 0.6 ? smooth((-4 - z) / 0.7) * smooth((y - EAR[0]) / 1.8) : 0;
 }
 
 /**
@@ -211,6 +223,57 @@ function lipSeam(head) {
     }
   }
   return { pairs: Uint16Array.from(pairs), moves: [...far].map(([v, { d, pair, side }]) => { const x = 1 - d / SEAM_WIDE; return { v, pair, share: 0.5 * side * x * x * (3 - 2 * x) }; }) };
+}
+
+/**
+ * The roots of the model's own ears, laid flat. The ears are cut out of the mask (scripts/make-head.mjs) and the skin at
+ * their roots has to stay, but there it turns outward into the ear: on a broad face the root of each lobe stood out past
+ * the jaw as a small horn. How far out to the side each of those vertices is goes by the skin round them instead; up,
+ * down, back and forth they stay where they are, so from the side the mask covers what it did.
+ * @returns {{ free: number[], held: number[], share: Float32Array }[]} for each ear: how far out free[i] is, is the sum
+ *   over `held` of share[i * held.length + j] times how far out held[j] is
+ */
+function earRoots(head) {
+  const P = head.positions, T = head.triangles, [ss, sc] = head.ranges.skin, next = new Map(), edges = new Map();
+  for (let t = ss; t < ss + sc; t += 3) {
+    for (const [a, b] of [[T[t], T[t + 1]], [T[t + 1], T[t + 2]], [T[t + 2], T[t]]]) {
+      for (const [u, v] of [[a, b], [b, a]]) next.set(u, (next.get(u) ?? new Map()).set(v, Math.hypot(P[u * 3] - P[v * 3], P[u * 3 + 1] - P[v * 3 + 1], P[u * 3 + 2] - P[v * 3 + 2])));
+      const key = Math.min(a, b) * 65536 + Math.max(a, b);
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  return [1, -1].map((side) => {
+    const far = new Map(), [y0, y1, z0, z1] = EAR;
+    for (const [key, n] of edges) {
+      if (n > 1) continue; // (an edge with a triangle on one side only is the rim of a hole)
+      for (const v of [Math.floor(key / 65536), key % 65536]) {
+        const x = P[v * 3] * side, y = P[v * 3 + 1], z = P[v * 3 + 2];
+        if (x > 6 && y > y0 && y < y1 && z > z0 && z < z1) far.set(v, 0);
+      }
+    }
+    const queue = [...far.keys()];
+    for (let q = 0; q < queue.length; q++) {
+      for (const [v, l] of next.get(queue[q])) {
+        const d = far.get(queue[q]) + l;
+        if (d < EAR_WIDE && !(far.get(v) <= d + 1e-9)) { far.set(v, d); queue.push(v); }
+      }
+    }
+    const free = [...far.keys()], at = new Map(free.map((v, i) => [v, i])), held = [...new Set(free.flatMap((v) => [...next.get(v).keys()].filter((u) => !at.has(u))))];
+    // each free vertex is the mean of its neighbours, the nearer the more: solved once, for every held one at a time
+    const n = free.length, m = held.length, A = new Float64Array(n * n), B = new Float64Array(n * m), col = new Map(held.map((v, j) => [v, j]));
+    free.forEach((v, i) => {
+      for (const [u, l] of next.get(v)) { const w = 1 / Math.max(l, 1e-3); A[i * n + i] += w; if (at.has(u)) A[i * n + at.get(u)] -= w; else B[i * m + col.get(u)] += w; }
+    });
+    for (let c = 0; c < n; c++) {
+      for (let r = 0; r < n; r++) {
+        const k = r === c ? 0 : A[r * n + c] / A[c * n + c];
+        if (!k) continue;
+        for (let q = c; q < n; q++) A[r * n + q] -= k * A[c * n + q];
+        for (let q = 0; q < m; q++) B[r * m + q] -= k * B[c * m + q];
+      }
+    }
+    return { free, held, share: Float32Array.from(B, (b, i) => b / A[Math.floor(i / m) * (n + 1)]) };
+  });
 }
 
 const smooth = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
@@ -403,7 +466,8 @@ function create() {
     }
     // Lips that nearly touch, touch: the points have shut lips up to a millimetre apart, more when they are pursed,
     // and teeth shone through. MediaPipe's own lip points know a shut mouth: when they say so a wider gap closes too.
-    const says = near?.lips == null ? 0 : 1 - smooth((near.lips - 0.1) / 0.12);
+    // (from the side it often does not read the mouth: then it has half a say)
+    const says = !near ? 0 : near.lips == null ? 0.5 : 1 - smooth((near.lips - 0.1) / 0.12);
     sticky += (says - sticky) * (1 - Math.exp(-dt / 0.04));
     const { pairs, moves } = (shared.seam ??= lipSeam(head));
     const shut = (sealed ??= new Float32Array(pairs.length));
@@ -414,6 +478,11 @@ function create() {
       shut[n] = k * dy; shut[n + 1] = k * dz;
     }
     for (const { v, pair, share } of moves) { p[v * 3 + 1] += share * shut[pair * 2]; p[v * 3 + 2] += share * shut[pair * 2 + 1]; }
+    // the roots of the ears, laid flat
+    for (const { free, held, share } of (shared.ears ??= earRoots(head))) {
+      const n = held.length;
+      for (let i = 0; i < free.length; i++) { let x = 0; for (let j = 0; j < n; j++) x += share[i * n + j] * p[held[j] * 3]; p[free[i] * 3] = x; }
+    }
     // the correction of the pose, in head space: turned about the middle of the face, then shifted
     const R = fit.turn, d = fit.shift, [px, py, pz] = model.pivot;
     mesh.matrix.set(

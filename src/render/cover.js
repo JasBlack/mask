@@ -135,9 +135,11 @@ const SKIN_ROUND = 0.2; // the head and its hair are rounded like a pillow this 
 const SKIN_STEEP = 1.15; // ... and this steep at the edge
 const SKIN_FLAT = 0.86; // the flat paint is this much of the mask's colour: the same shade as the fill under the mask
 // (rounded, a place that faces the viewer has that same shade; turned from the light it goes down to SKIN_DARK)
-const SKIN_DARK = 0.42, SKIN_SHINE = 30;
+const SKIN_DARK = 0.55, SKIN_SHINE = 30;
 const SKIN_LIFT = 0.35; // dyed hair is lifted this far toward the mask's colour: dark hair would stay near black
-const SKIN_REACH = 1.6; // nothing further than this from a head, in head sizes, is its hair (a long beard is within it)
+const SKIN_NECK = 0.03; // body skin is taken along this far from the face and the hair, in head sizes
+const SKIN_CLEAR = 0.05; // a beard is dyed from this far outside the outline of the face, in head sizes
+const MOUTH = 14, FOREHEAD = 10; // face points
 
 export class Cover {
   constructor() {
@@ -271,7 +273,8 @@ export class Cover {
     for (let i = 0; i < a.length; i++) { const o = i * 4; px[o] = px[o + 1] = px[o + 2] = 255; px[o + 3] = a[i] ? 255 : 0; }
     this.gctx.putImageData(this.segImage, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.seg, 0, 0, this.w, this.h);
+    const box = seg.box ?? { x: 0, y: 0, wide: this.w, high: this.h };
+    ctx.drawImage(this.seg, box.x, box.y, box.wide, box.high);
   }
 
   /**
@@ -291,7 +294,10 @@ export class Cover {
     if (!seg || !tracks.length) return false;
     const { w, h } = this;
     const { w: sw, h: sh, classes } = seg;
-    const n = sw * sh, kx = sw / w, ky = sh / h;
+    // (the labels may be of a close-up of the heads: `box` is where that sits in the picture)
+    const box = seg.box ?? { x: 0, y: 0, wide: w, high: h };
+    const n = sw * sh, kx = sw / box.wide, ky = sh / box.high, X = (x) => (x - box.x) * kx, Y = (y) => (y - box.y) * ky;
+    const size = Math.max(...tracks.map((t) => t.sizePx)) * kx; // the largest head, in the labels' pixels
     if (this.skinN !== n) {
       this.skinN = n;
       this.skinOn = new Uint8Array(n); this.skinNear = new Uint8Array(n); this.skinRow = new Uint8Array(n);
@@ -304,10 +310,12 @@ export class Cover {
       this.skinImage = this.kctx.createImageData(sw, sh);
     }
     const on = this.skinOn, near = this.skinNear, keep = this.skinKeep, queue = this.skinQueue;
-    // hair and face skin; and skin the model calls body skin where it touches them (an ear, the edge of a jaw)
+    // Hair and face skin, which is what the model calls a beard; and body skin only where it touches them, a little way
+    // (the edge of an ear or a jaw). Any more of it is the neck: until 0.10.0 that was painted along, and a head with a
+    // beard stood in a wide collar.
     for (let i = 0; i < n; i++) on[i] = classes[i] === 1 || classes[i] === 3 ? 1 : 0;
     near.set(on);
-    dilate(near, sw, sh, Math.max(3, Math.round(sw / 48)), this.skinRow);
+    dilate(near, sw, sh, Math.max(2, Math.round(size * SKIN_NECK)), this.skinRow);
     for (let i = 0; i < n; i++) if (classes[i] === 2 && near[i]) on[i] = 1;
 
     // The faces, drawn small: red where a face is (the shape grows from there and takes it in), green where it is
@@ -317,30 +325,33 @@ export class Cover {
     m.fillStyle = '#000';
     m.fillRect(0, 0, sw, sh);
     m.globalCompositeOperation = 'lighter';
-    let size = 0;
     for (const t of tracks) {
-      size = Math.max(size, t.sizePx * kx);
+      const r = t.reach;
       m.fillStyle = '#00f';
       m.beginPath();
-      m.ellipse(t.cx * kx, t.cy * ky, t.sizePx * kx * SKIN_REACH, t.sizePx * ky * SKIN_REACH * 1.25, 0, 0, Math.PI * 2);
+      for (let q = 0; q < 40; q++) {
+        // (an oval filled out toward its corners: a head of hair is not pointed)
+        const c = Math.cos((q / 20) * Math.PI), s = Math.sin((q / 20) * Math.PI);
+        m.lineTo(X(t.cx + (c < 0 ? r.left : r.right) * Math.sign(c) * Math.abs(c) ** 0.7), Y(t.cy + (s < 0 ? r.up : r.down) * Math.sign(s) * Math.abs(s) ** 0.7));
+      }
       m.fill();
       const lm = t.state === FACE && !(t.facing < 0) ? t.landmarks : null;
       if (!lm) {
         // followed from the pose alone, or seen from behind: the middle of the head is all there is to grow from
         m.fillStyle = '#f00';
         m.beginPath();
-        m.ellipse(t.cx * kx, t.cy * ky, t.sizePx * kx * 0.3, t.sizePx * ky * 0.36, 0, 0, Math.PI * 2);
+        m.ellipse(X(t.cx), Y(t.cy), t.sizePx * kx * 0.3, t.sizePx * ky * 0.36, 0, 0, Math.PI * 2);
         m.fill();
         continue;
       }
       let cx = 0, cy = 0;
       for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
-      cx = (cx / FACE_OVAL.length) * sw; cy = (cy / FACE_OVAL.length) * sh;
+      cx = X((cx / FACE_OVAL.length) * w); cy = Y((cy / FACE_OVAL.length) * h);
       for (const [k, fill] of open ? [[1.04, '#f00'], [0.8, '#0f0']] : [[1.04, '#f00']]) {
         m.fillStyle = fill;
         m.beginPath();
         FACE_OVAL.forEach((i, j) => {
-          const x = cx + (lm[i].x * sw - cx) * k, y = cy + (lm[i].y * sh - cy) * k;
+          const x = cx + (X(lm[i].x * w) - cx) * k, y = cy + (Y(lm[i].y * h) - cy) * k;
           if (j) m.lineTo(x, y); else m.moveTo(x, y);
         });
         m.closePath();
@@ -362,8 +373,8 @@ export class Cover {
       if (i >= sw && on[i - sw] && !keep[i - sw]) { keep[i - sw] = 1; queue[tail++] = i - sw; }
       if (i < n - sw && on[i + sw] && !keep[i + sw]) { keep[i + sw] = 1; queue[tail++] = i + sw; }
     }
-    // (the labels stop just short of stray hairs and the edge of a beard)
-    dilate(keep, sw, sh, 2, this.skinRow);
+    // (the labels stop just short of stray hairs and the edge of a beard; those of a close-up less)
+    dilate(keep, sw, sh, seg.box?.need ? 1 : 2, this.skinRow);
     // No holes: a patch in the middle of a beard that the model calls skin, or clothes, is still under the beard.
     // What is not the shape and cannot be reached from the picture's edge is inside it. (`on` is free again: 2 marks
     // what was reached.)
@@ -415,16 +426,49 @@ export class Cover {
     if (open) for (let i = 0; i < n; i++) if (map[i * 4 + 1] > 127) px[i * 4 + 3] = 0;
     this.kctx.putImageData(this.skinImage, 0, 0);
     out.imageSmoothingEnabled = true;
-    out.drawImage(this.skinPaint, 0, 0, w, h);
+    out.drawImage(this.skinPaint, box.x, box.y, box.wide, box.high);
     if (look !== 'dye') return true;
 
-    // dyed: over that, where it is hair, the hair itself: its light and dark kept, its colour the mask's. (Only
-    // hair: skin is painted over in every look, so nothing of a face is ever shown through this.)
-    for (let i = 0; i < n; i++) A[i] = keep[i] && classes[i] === 1 ? 1 : 0;
+    // dyed: over that, where it is hair, the hair itself: its light and dark kept, its colour the mask's. Skin is painted
+    // over in every look. But a beard is face skin to the model: it is known by where it is, below the mouth and clear
+    // of the outline of the face (what is inside that is under the mask). So with no beard there, what is labelled face
+    // under the jaw shows through, coloured. The rest that is labelled face, an ear, a scalp, stays paint.
+    m.globalCompositeOperation = 'source-over';
+    m.fillStyle = '#000';
+    m.fillRect(0, 0, sw, sh);
+    for (const t of tracks) {
+      const lm = t.state === FACE && !(t.facing < 0) ? t.landmarks : null;
+      if (!lm) continue;
+      const at = (i) => [X(lm[i].x * w), Y(lm[i].y * h)], [mx, my] = at(MOUTH), [tx, ty] = at(FOREHEAD), r = t.sizePx * kx;
+      const l = Math.hypot(mx - tx, my - ty) || 1, dx = (mx - tx) / l, dy = (my - ty) / l;
+      m.save();
+      m.setTransform(dy, -dx, dx, dy, mx, my); // (x along the mouth, y down the face)
+      m.fillStyle = '#fff';
+      m.fillRect(-1.2 * r, 0, 2.4 * r, 2.2 * r);
+      m.restore();
+    }
+    for (const t of tracks) {
+      const lm = t.state === FACE && !(t.facing < 0) ? t.landmarks : null;
+      if (!lm) continue;
+      m.strokeStyle = m.fillStyle = '#000';
+      m.lineJoin = 'round';
+      m.lineWidth = 2 * SKIN_CLEAR * t.sizePx * kx;
+      m.beginPath();
+      FACE_OVAL.forEach((i, j) => (j ? m.lineTo(X(lm[i].x * w), Y(lm[i].y * h)) : m.moveTo(X(lm[i].x * w), Y(lm[i].y * h))));
+      m.closePath();
+      m.fill(); m.stroke();
+    }
+    const beard = m.getImageData(0, 0, sw, sh).data;
+    // (out to the very edge of the shape: it was painted a little wider than the labels are, and a dyed head stood in an
+    // outline of plain paint)
+    near.fill(0);
+    for (let i = 0; i < n; i++) if (keep[i] && (classes[i] === 1 || (classes[i] === 3 && beard[i * 4] > 127))) near[i] = 1;
+    on.set(near);
+    dilate(near, sw, sh, 3, this.skinRow);
+    for (let i = 0; i < n; i++) A[i] = on[i] || (near[i] && classes[i] !== 2 && classes[i] !== 3) ? 1 : 0;
     boxBlur(A, sw, sh, 2, tmp); boxBlur(A, sw, sh, 2, tmp);
     for (let i = 0; i < n; i++) {
-      // (well inside the label: at its edge the label takes in a little of what is behind the hair)
-      const o = i * 4, a = Math.min(1, Math.max(0, (A[i] - 0.5) / 0.4));
+      const o = i * 4, a = Math.min(1, Math.max(0, (A[i] - 0.3) / 0.4));
       px[o] = px[o + 1] = px[o + 2] = 255;
       px[o + 3] = open && map[o + 1] > 127 ? 0 : Math.round(255 * a * a * (3 - 2 * a));
     }
@@ -444,7 +488,7 @@ export class Cover {
     sctx.globalCompositeOperation = 'source-over';
     sctx.clearRect(0, 0, w, h);
     sctx.imageSmoothingEnabled = true;
-    sctx.drawImage(this.skinPaint, 0, 0, w, h);
+    sctx.drawImage(this.skinPaint, box.x, box.y, box.wide, box.high);
     sctx.globalCompositeOperation = 'source-in';
     sctx.drawImage(this.fill, 0, 0);
     sctx.globalCompositeOperation = 'source-over';

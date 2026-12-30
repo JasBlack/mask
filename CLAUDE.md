@@ -345,6 +345,11 @@ Works (checked in headless Chromium, software rendering, on public sample footag
     one frame to the next it is up to 0.15 mm more on heads that sit still and a half to a third on ones that move.
   - Seen: the Second Skin on the face in full profile both ways, looking down, half out of the picture, on a man in
     profile with sunglasses MediaPipe never found, and nothing of it on the back of a head.
+  - Beards and big builds, 14 more public clips (1,008 frames: a long beard under a hat, a huge red one, a white one,
+    one dyed blue with a brush over it, a cello player coming into the picture, webcams from below, wide faces, near
+    profiles), old engine against new: the face not read in 28 frames instead of 89 (27 of the 28 while the cello player
+    is only partly in the picture). A mask slides on the skin, over ten frames, 0.43 times as far as before (a rigid one,
+    0.17 to 0.65) and 0.46 times (the Second Skin, 0.23 to 0.85), median of 13 clips; the fourteenth gave no number.
   - WebGPU in software: the worker's own answers within 0.001 px of the processor's in the page, and the picture with
     known answers passed.
   - In the page at desktop and phone width: the three keys fit, switching both ways, remembered after a reload; asked
@@ -372,8 +377,8 @@ Known limits:
 - The Second Skin's `hair and beard` looks are flat shapes in the picture, cut by the segmenter's labels: the edge
   is soft and rounded, strands outside it stay, and `smooth` is shaded like a cushion, not like a head (no depth:
   a hand, a hat or headphones are not in front of it or behind it, they are painted over if labelled hair or
-  skin, left if not). They take in the neck under a beard and the top of the neck under the chin. `dyed` keeps
-  the real hair and beard, only coloured: recognisable. The mask's own edge can be seen against the paint as a
+  skin, left if not). Somebody else's hair that touches the head is painted along where it is within reach
+  (`Track.reach`). `dyed` keeps the real hair and beard, only coloured: recognisable. The mask's own edge can be seen against the paint as a
   line round the face (more as a layer, where it is cut hard). The tentacle beard hangs in front of a real beard
   and does not hide all of it by itself; it is drawn over the body and never goes behind a shoulder (it only
   knows the head). On a stage the looks are off (nothing real to paint there); the beard is on.
@@ -494,7 +499,8 @@ Unverified:
 - `Object3D.getWorldPosition` refreshes the parents' matrices. In `rig.js`, read a bone's position before moving
   the figure, never after: reading it after measures it from the new place, and the figure lands with its head on
   the camera.
-- The segmenter runs on a 384 px wide copy of the frame; `Cover._labelled` widens its labels and scales them up.
+- The segmenter runs on a 384 px wide copy of the frame, or of a close-up when only the paint reads it (`segments.box`
+  says which part of the picture the labels are of); `Cover._labelled` widens its labels and scales them up.
   It is switched off on a stage and with the cover set to none (`tracker.wantSegments`).
 - On a stage a figure is rebuilt at the size the pose model measured (it is built in camera space at the tracked
   distance, which is only right over the picture) and kept as far left or right as in the picture.
@@ -652,10 +658,10 @@ Unverified:
   variations that would cover fully the beard and face?", "do a version with some wiggling tentacles too").
   `settings.skinHair` ('off' | 'paint' | 'hood' | 'dye'; the keys say `bare`, `flat`, `smooth`, `dyed`) and
   `settings.skinTentacles`; both off by default, shown only for a `tight` mask.
-  - `Cover.skin` works on the segmenter's labels at their own size (384 px wide), in plain arrays: no
-    `ctx.filter` (Safari has none). Hair and face skin, plus body skin touching them, are kept only where they
-    hang together with a tracked face (a flood fill from the face's outline) within `SKIN_REACH` head sizes, so
-    somebody else's hair, or anything else labelled hair further off, is left alone.
+  - `Cover.skin` works on the segmenter's labels at their own size, in plain arrays: no `ctx.filter` (Safari has
+    none). Hair and face skin, plus a very little body skin touching them (`SKIN_NECK`), are kept only where they hang
+    together with a tracked face (a flood fill from the face's outline) within `Track.reach`, so somebody else's hair,
+    or anything else labelled hair further off, is left alone.
   - Holes in that shape are filled. The segmenter labels patches inside a beard as body skin or clothes; a hole
     there showed the picture through the paint. (On the owner's picture, which had the old violet mask in it, that
     hole looked like a fault of the mask itself: a depth prepass, an alpha remap and a cut under the jaw were all
@@ -771,6 +777,21 @@ Unverified:
     and `_rim` goes by the fitted head's outline (`close.mesh`), not MediaPipe's, which stood out as a fin where the
     two read the turn differently. The numbers were all good while this was wrong: look at the pictures.
   - Heads measure about 8% larger than MediaPipe's one-size face says, so every mask is that much larger.
+  - Beards and big builds (the owner: "i want all of this to work super well for big bearded people"). Checked on 14
+    public clips cut to 5 seconds, never in the repo. What came out of it:
+    - The segmenter calls a beard FACE SKIN, sometimes hair when it is long and dark. So `dyed` painted a red beard as a
+      flat patch. A beard is now known by its place: below the mouth, outside the face's outline (`SKIN_CLEAR`).
+    - The model sees 256 x 256 of whatever it gets. Of the whole picture the edge round a beard came out in lumps, the
+      neck was taken along, and hair of somebody beside them ran into it. For the paint alone the labels are now of a
+      close-up round the heads (`HeadTracker._box`), only while every head has face points and nothing else reads them.
+      It stays put until a head nears its edge.
+    - `Track.reach` is narrow before the face and wide behind it, by the turn.
+    - The roots of the cut-out ears stood off as nubs below the ears of broad faces: `earRoots` lays them flat, and the
+      strip of skin behind the hole, a thorn beside the cheek from some angles, is faded out (`behindEar`).
+    - `_rim` fills the fitted outline and, toward the lens, MediaPipe's too: with the fitted one alone the jaw leaked.
+  - The gnm-v4-lite model (Hugging Face, `sayakaaiart/gnm-v4-lite`) was tried and left: the same landmark model in another
+    format, slower here on the processor (1002 ms against 750), with a larger runtime. Its half-precision file needs a
+    card with f16, which nothing here has.
   - LiteRT.js loads its runtime with `importScripts`, which a module worker does not have: `start()` defines it.
   - Meta's Spark, and Sparkle (the recovered Spark AR editor): Sparkle has no licence and carries Meta's own files, so
     nothing was taken from it. The landmark model and head are Google's (Apache 2.0).

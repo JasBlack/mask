@@ -21,6 +21,16 @@ import { Hands } from './hands.js';
 // of RIM_TURN (the cosine of the angle between the two), all of it past the second. And the same way, by up to
 // RIM_EAR, toward the ear that comes into view (away from the tip of the nose, face point 4)
 const RIM = 1.04, RIM_INNER = 0.8, RIM_CHIN = 0.06, RIM_EAR = 0.06, RIM_TURN = [0.9, 0.6], CHIN = 152, NOSE = 4;
+// how squarely a head has to face the lens for MediaPipe's outline to count beside the fitted head's: from the first it
+// begins to, at the second it does fully
+const RIM_OTHER = [0.78, 0.9];
+const eased = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+/** The outline (and the chin and the nose) part of the way from one reading of a face to another. */
+function blended(a, b, k) {
+  const out = [];
+  for (const i of [...FACE_OVAL, CHIN, NOSE]) out[i] = { x: a[i].x + (b[i].x - a[i].x) * k, y: a[i].y + (b[i].y - a[i].y) * k };
+  return out;
+}
 
 export const LOOKS = {
   none: 'none',
@@ -439,47 +449,57 @@ export class Stage {
     const ring = settings.maskFace === 'cut';
     octx.fillStyle = settings.maskColor;
     for (const t of tracks) {
-      // (with the head fitted to Google's points the outline is that head's: where MediaPipe reads the turn
-      // differently its own stood out past the nose as a fin. And such a head is followed from behind as well,
-      // where the outline of the face lies across the neck.)
-      const lm = t.landmarks && (t.close?.mesh ?? t.landmarks);
-      if (!lm || (t.close && t.facing < 0)) continue;
-      let cx = 0, cy = 0;
-      for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
-      cx = (cx / FACE_OVAL.length) * w; cy = (cy / FACE_OVAL.length) * h;
-      octx.beginPath();
-      // Turned away from the lens the underside of the jaw comes into view, and there the face points end before
-      // the skin does: the more the head is turned, the further the fill reaches toward the chin. Not from the
-      // front, where it would stand under the chin as a flat band.
-      // (the head fitted to Google's points reaches both: there the longer fill stood out under the chin as a spike)
-      const turned = t.close ? 0 : Math.min(1, Math.max(0, (RIM_TURN[0] - t.facing) / (RIM_TURN[0] - RIM_TURN[1])));
-      const chin = RIM_CHIN * turned * turned * (3 - 2 * turned);
-      let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
-      const ul = Math.hypot(ux, uy) || 1;
-      ux /= ul; uy /= ul;
-      // and, turned, toward the ear on the side that is seen (away from the nose): the mask has no ears, and ends a
-      // few pixels before the ear does
-      const ear = RIM_EAR * turned * turned * (3 - 2 * turned);
-      let bx = cx - lm[NOSE].x * w, by = cy - lm[NOSE].y * h;
-      const bl = Math.hypot(bx, by) || 1;
-      bx /= bl; by /= bl;
-      for (const inner of ring ? [false, true] : [false]) {
-        FACE_OVAL.forEach((i, n) => {
-          const dx = lm[i].x * w - cx, dy = lm[i].y * h - cy;
-          const dl = Math.hypot(dx, dy) || 1;
-          const down = Math.max(0, (dx * ux + dy * uy) / dl), back = Math.max(0, (dx * bx + dy * by) / dl);
-          const k = inner ? RIM_INNER : RIM + chin * down * down + ear * back * back;
-          const x = cx + dx * k, y = cy + dy * k;
-          if (n) octx.lineTo(x, y); else octx.moveTo(x, y);
-        });
-        octx.closePath();
-      }
-      octx.fill('evenodd');
-      // (a little darker than the mask: where it shows it reads as the mask's own edge, turned from the light)
-      octx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-      octx.fill('evenodd');
-      octx.fillStyle = settings.maskColor;
+      const own = t.landmarks;
+      // (a head followed from behind: there the outline of the face lies across the neck)
+      if (!own || (t.close && t.facing < 0)) continue;
+      // With the head fitted to Google's points there are two outlines, that head's and MediaPipe's. Facing the lens
+      // MediaPipe's reaches further round the jaw, and what is between them is face; turned away it reads the turn
+      // differently and stood out past the nose as a fin. So it counts for less the more the head is turned.
+      const other = t.close?.mesh;
+      const share = other ? eased((t.facing - RIM_OTHER[0]) / (RIM_OTHER[1] - RIM_OTHER[0])) : 0;
+      const outlines = !other ? [own] : share > 0 ? [other, blended(other, own, share)] : [other];
+      for (const lm of outlines) this._outline(lm, t, ring);
     }
+  }
+
+  /** One outline of a face, filled in the mask's colour (see `_rim`). */
+  _outline(lm, t, ring) {
+    const { octx, w, h, settings } = this;
+    let cx = 0, cy = 0;
+    for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
+    cx = (cx / FACE_OVAL.length) * w; cy = (cy / FACE_OVAL.length) * h;
+    octx.beginPath();
+    // Turned away from the lens the underside of the jaw comes into view, and there the face points end before
+    // the skin does: the more the head is turned, the further the fill reaches toward the chin. Not from the
+    // front, where it would stand under the chin as a flat band.
+    // (the head fitted to Google's points reaches both: there the longer fill stood out under the chin as a spike)
+    const turned = t.close ? 0 : Math.min(1, Math.max(0, (RIM_TURN[0] - t.facing) / (RIM_TURN[0] - RIM_TURN[1])));
+    const chin = RIM_CHIN * turned * turned * (3 - 2 * turned);
+    let ux = lm[CHIN].x * w - cx, uy = lm[CHIN].y * h - cy;
+    const ul = Math.hypot(ux, uy) || 1;
+    ux /= ul; uy /= ul;
+    // and, turned, toward the ear on the side that is seen (away from the nose): the mask has no ears, and ends a
+    // few pixels before the ear does
+    const ear = RIM_EAR * turned * turned * (3 - 2 * turned);
+    let bx = cx - lm[NOSE].x * w, by = cy - lm[NOSE].y * h;
+    const bl = Math.hypot(bx, by) || 1;
+    bx /= bl; by /= bl;
+    for (const inner of ring ? [false, true] : [false]) {
+      FACE_OVAL.forEach((i, n) => {
+        const dx = lm[i].x * w - cx, dy = lm[i].y * h - cy;
+        const dl = Math.hypot(dx, dy) || 1;
+        const down = Math.max(0, (dx * ux + dy * uy) / dl), back = Math.max(0, (dx * bx + dy * by) / dl);
+        const k = inner ? RIM_INNER : RIM + chin * down * down + ear * back * back;
+        const x = cx + dx * k, y = cy + dy * k;
+        if (n) octx.lineTo(x, y); else octx.moveTo(x, y);
+      });
+      octx.closePath();
+    }
+    octx.fill('evenodd');
+    // (a little darker than the mask: where it shows it reads as the mask's own edge, turned from the light)
+    octx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    octx.fill('evenodd');
+    octx.fillStyle = settings.maskColor;
   }
 
   /**
