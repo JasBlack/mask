@@ -78,13 +78,13 @@ export class Track {
 
   /**
    * How far from the middle of this head its hair and beard can be, px: to the left, right, up and down (a long beard,
-   * long hair). A head turned to a side has its back on the other side, and next to nothing before the face: what hair
+   * long hair). A head turned to a side has its back on the other side, with a bun or a ponytail, and next to nothing before the face: what hair
    * there is there is somebody else's, beside or in front of it.
    */
   get reach() {
     const r = this.sizePx, turn = _ahead.set(0, 0, 1).applyQuaternion(this.quat).x, much = Math.abs(turn);
     const part = (a, b) => { const c = Math.min(1, Math.max(0, (much - a) / (b - a))); return c * c * (3 - 2 * c); };
-    const before = (1.1 - 0.52 * part(0.25, 0.55)) * r, behind = (1.1 + 0.5 * part(0.25, 0.9)) * r;
+    const before = (1.1 - 0.52 * part(0.25, 0.55)) * r, behind = (1.1 + 0.9 * part(0.2, 0.7)) * r;
     return { left: turn < 0 ? before : behind, right: turn < 0 ? behind : before, up: 1.3 * r, down: 1.8 * r };
   }
 }

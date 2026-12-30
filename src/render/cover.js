@@ -16,6 +16,7 @@
 import { FACE_OVAL, FOV_DEG, HEAD_PROXY } from '../tracking/canonical.js';
 import { FACE, HOLD } from '../tracking/headTracker.js';
 import { J } from '../body/skeleton.js';
+import { RIM_INNER, outline, readings } from './rim.js';
 
 // limbs as [from, to, width], widths in the body's own unit (about a shoulder width)
 const LIMBS = [
@@ -310,11 +311,10 @@ export class Cover {
       this.skinImage = this.kctx.createImageData(sw, sh);
     }
     const on = this.skinOn, near = this.skinNear, keep = this.skinKeep, queue = this.skinQueue;
-    // Hair and face skin, which is what the model calls a beard; and body skin only where it touches them, a little way
-    // (the edge of an ear or a jaw). Any more of it is the neck: until 0.10.0 that was painted along, and a head with a
-    // beard stood in a wide collar.
-    for (let i = 0; i < n; i++) on[i] = classes[i] === 1 || classes[i] === 3 ? 1 : 0;
-    near.set(on);
+    // Hair and face skin, which is what the model calls a beard; and body skin only where it touches face skin, a little
+    // way (the edge of an ear or a jaw). Any more of it is the neck: until 0.10.0 that was painted along, and a head with
+    // a beard stood in a wide collar. (Where it touches hair it is a hand in it.)
+    for (let i = 0; i < n; i++) { on[i] = classes[i] === 1 || classes[i] === 3 ? 1 : 0; near[i] = classes[i] === 3 ? 1 : 0; }
     dilate(near, sw, sh, Math.max(2, Math.round(size * SKIN_NECK)), this.skinRow);
     for (let i = 0; i < n; i++) if (classes[i] === 2 && near[i]) on[i] = 1;
 
@@ -344,16 +344,11 @@ export class Cover {
         m.fill();
         continue;
       }
-      let cx = 0, cy = 0;
-      for (const i of FACE_OVAL) { cx += lm[i].x; cy += lm[i].y; }
-      cx = X((cx / FACE_OVAL.length) * w); cy = Y((cy / FACE_OVAL.length) * h);
-      for (const [k, fill] of open ? [[1.04, '#f00'], [0.8, '#0f0']] : [[1.04, '#f00']]) {
+      const faces = readings(t);
+      for (const [face, k, fill] of [...faces.map((f) => [f, 0, '#f00']), ...(open ? [[faces[0], RIM_INNER, '#0f0']] : [])]) {
         m.fillStyle = fill;
         m.beginPath();
-        FACE_OVAL.forEach((i, j) => {
-          const x = cx + (X(lm[i].x * w) - cx) * k, y = cy + (Y(lm[i].y * h) - cy) * k;
-          if (j) m.lineTo(x, y); else m.moveTo(x, y);
-        });
+        outline(face, t, w, h, k).forEach(([x, y], j) => (j ? m.lineTo(X(x), Y(y)) : m.moveTo(X(x), Y(y))));
         m.closePath();
         m.fill();
       }
@@ -453,10 +448,12 @@ export class Cover {
       m.strokeStyle = m.fillStyle = '#000';
       m.lineJoin = 'round';
       m.lineWidth = 2 * SKIN_CLEAR * t.sizePx * kx;
-      m.beginPath();
-      FACE_OVAL.forEach((i, j) => (j ? m.lineTo(X(lm[i].x * w), Y(lm[i].y * h)) : m.moveTo(X(lm[i].x * w), Y(lm[i].y * h))));
-      m.closePath();
-      m.fill(); m.stroke();
+      for (const face of readings(t)) {
+        m.beginPath();
+        outline(face, t, w, h, 1).forEach(([x, y], j) => (j ? m.lineTo(X(x), Y(y)) : m.moveTo(X(x), Y(y))));
+        m.closePath();
+        m.fill(); m.stroke();
+      }
     }
     const beard = m.getImageData(0, 0, sw, sh).data;
     // (out to the very edge of the shape: it was painted a little wider than the labels are, and a dyed head stood in an
