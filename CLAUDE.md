@@ -409,8 +409,7 @@ Unverified:
   clip is a hand pasted over a video), on a real camera, with two hands, two people, a head in profile, a bare
   forearm or a real sleeve. Its speed on a graphics card: here the hand tracker and its close-up cost about 450
   ms a frame on the processor. Whether its edge flickers at full frame rate (eight frames in a row looked steady).
-- The Second Skin on anybody but the two people of GNM's demo clips: a beard, glasses, a child, strong make-up,
-  two people at once. On a real camera, a graphics card or a phone, and at full frame rate (whether the fit
+- The Second Skin on a child or strong make-up. On a real camera, a graphics card or a phone, and at full frame rate (whether the fit
   trembles at 30 a second has not been seen: every check here stepped frame by frame). Record with it. The rtmw3d
   engine with it beyond 12 frames. The owner has seen it on their own camera (0.8.0: the picture with the beard).
 - The `hair and beard` looks on the owner's real beard without the old mask in the picture: the one picture of it
@@ -668,8 +667,9 @@ Unverified:
     written against it in `skin.js` and all thrown away. Look at the labels as a picture first.)
   - `smooth` (`hood`) is a cushion: the matte blurred three times is the height, its slope the normal, lit from
     the upper left like the stage's key light. It is a picture trick, not a 3D head, and has no depth.
-  - `dyed` paints skin and only dyes pixels labelled hair (the frame, with the mask's colour laid on in blend mode
-    `color`, lifted with `screen`). Dyeing skin too showed the real scalp and ear in violet: recognisable skin.
+  - `dyed` paints skin and only dyes hair and beard (the frame, with the mask's colour laid on in blend mode `color`,
+    lifted with `screen`). Dyeing skin too showed the real scalp and ear in violet: recognisable skin. (What counts as
+    beard: see the `close` engine, beards. With no beard there, what is labelled face under the jaw shows, coloured.)
   - While it is drawn `_rim` is not (`Stage._hair` returns true): the painted shape takes in the face's outline,
     and the rim under it showed as a band round the jaw. Without labels (`tracks.segments` missing) `_hair`
     returns false and the rim is drawn as before.
@@ -774,8 +774,8 @@ Unverified:
     while. A mask that is a shell was looked into there: eyeballs and teeth on the back of a head, the fill of `_rim`
     across the neck. Now an unseen head and neck inside the Second Skin hide what is behind them (`solidHead`, made
     only then; the neck any thicker cuts off the mask's own jaw), `_rim` and the holes of `Cover.skin` are left out,
-    and `_rim` goes by the fitted head's outline (`close.mesh`), not MediaPipe's, which stood out as a fin where the
-    two read the turn differently. The numbers were all good while this was wrong: look at the pictures.
+    and away from the lens `_rim` goes by the fitted head's outline (`close.mesh`) alone: MediaPipe's stood out as a fin
+    where the two read the turn differently. The numbers were all good while this was wrong: look at the pictures.
   - Heads measure about 8% larger than MediaPipe's one-size face says, so every mask is that much larger.
   - Beards and big builds (the owner: "i want all of this to work super well for big bearded people"). Checked on 14
     public clips cut to 5 seconds, never in the repo. What came out of it:
@@ -788,7 +788,10 @@ Unverified:
     - `Track.reach` is narrow before the face and wide behind it, by the turn.
     - The roots of the cut-out ears stood off as nubs below the ears of broad faces: `earRoots` lays them flat, and the
       strip of skin behind the hole, a thorn beside the cheek from some angles, is faded out (`behindEar`).
-    - `_rim` fills the fitted outline and, toward the lens, MediaPipe's too: with the fitted one alone the jaw leaked.
+    - `_rim` fills the fitted outline and, toward the lens, MediaPipe's too (`RIM_OTHER`): with the fitted one alone the
+      jaw leaked, up to 1.07% of the face in a quarter of the frames of the pulled faces.
+    - The judge of the leak test is less sure of a bearded profile than the tool: twice its outline ran out over the wall
+      (20% and 17% "shown"). Look at the saved picture before believing a number.
   - The gnm-v4-lite model (Hugging Face, `sayakaaiart/gnm-v4-lite`) was tried and left: the same landmark model in another
     format, slower here on the processor (1002 ms against 750), with a larger runtime. Its half-precision file needs a
     card with f16, which nothing here has.

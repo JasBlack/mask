@@ -10,7 +10,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${y4m}`] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('XNNPACK')) console.log('[error]', m.text().slice(0, 300)); });
+page.on('console', (m) => { if (m.type() === 'error' && !/XNNPACK|^(INFO|WARNING):/.test(m.text())) console.log('[error]', m.text().slice(0, 300)); });
 await page.goto(`http://127.0.0.1:5421/?delegate=cpu&engine=${process.env.ENGINE ?? 'mediapipe'}`);
 await page.waitForFunction(() => window.__mask, null, { timeout: 120000 });
 // ENGINE=close|rtmw3d runs another engine: wait for it (on the processor here: about 0.7 and 2 seconds a frame)
